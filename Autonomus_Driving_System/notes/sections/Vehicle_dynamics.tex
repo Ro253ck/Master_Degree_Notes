@@ -66,7 +66,7 @@ I_z = \frac{M_z}{\dot r}
 \]
 
 \subsubsection{Side slip angle}
-A vehicle does not always move in the direction it is pointing. The \textbf{side slip angle} $\beta$ is the angle, at the CoG, between the direction of the velocity and the vehicle centerline. It depends on $v_x$ and $v_y$:
+A vehicle does not always move in the direction it is pointing. The \textbf{side slip angle} $\beta$ is the angle, at the CoG, between the \textbf{velocity vector} and the \textbf{longitudinal axis} of the vehicle. In other words, it measures the misalignment between where the vehicle is pointing (its centerline) and the direction in which its centre of gravity is actually moving. It depends on $v_x$ and $v_y$:
 \[
 \beta = \arctan\!\left(\frac{v_y}{v_x}\right)
 \]
@@ -86,6 +86,21 @@ In \textbf{understeer} the front wheels lose traction and the car goes wide: it 
     \caption{Understeer and oversteer}
 \end{figure}
 
+Both behaviours are usually caused by asking too much to the tires. Each tire has a limited amount of grip, which must be shared between the longitudinal force (accelerating or braking) and the lateral force (turning). When a combined action requires more than this limit, one axle saturates and starts to slide.
+
+\textbf{Understeer} can be caused by:
+\begin{compactitemize}
+    \item severe combined actions, e.g.\ \textbf{accelerating while turning}. Accelerating moves load from the front to the rear axle, so the front tires have less grip, and in a front-wheel-drive car they must also provide the traction force;
+    \item a \textbf{too high speed} in the corner: the required lateral force $m\,v^2/R$ becomes larger than what the front tires can give;
+    \item \textbf{low friction} due to weather or road conditions, which lowers the peak force of the tires.
+\end{compactitemize}
+
+\textbf{Oversteer} is also caused by severe combined actions, for example:
+\begin{compactitemize}
+    \item \textbf{braking while turning}: braking moves load to the front axle, so the rear tires are unloaded and lose grip;
+    \item \textbf{accelerating while turning with a rear-wheel-drive} vehicle: the rear tires use most of their grip for traction, so little is left for the lateral force.
+\end{compactitemize}
+
 \subsubsection{Lateral slip angle}
 \noindent\begin{minipage}[c]{0.74\textwidth}
 A rolling tire that generates a lateral force deforms, so it does not travel exactly in the direction in which it points. The \textbf{lateral slip angle} $\alpha$ is the angle between the direction of travel of the tire and the tire centreline. For the front and rear axle it is:
@@ -100,8 +115,11 @@ The term $r\,l_f$ (or $-r\,l_r$) is the lateral velocity added at the axle by th
 \begin{minipage}[c]{0.22\textwidth}
     \centering
     \includegraphics[width=\linewidth]{images/C14_4.png}
-    \captionof{figure}{Slip angle of a rolling tire}
+    \captionof{figure}{Slip angle of a rolling tire}\label{fig:slip-tire}
 \end{minipage}
+
+\medskip
+Figure~\ref{fig:slip-tire} shows the tire from a bird's-eye view (BEV). The \textbf{contact patch} is the part of the tire that touches the ground. It is where the tire deforms and generates the forces that move the vehicle, so it creates the main dynamics. The upper part of the tire points in one direction (the direction of the wheel centre), while the contact patch below deforms and follows a different direction. The difference between these two angles is the lateral slip angle.
 
 \subsubsection{Longitudinal slip}
 The \textbf{longitudinal slip ratio} $\lambda$ compares the forward velocity of the tire with the velocity of its contact patch:
@@ -179,6 +197,20 @@ Here $Y$ is the generated longitudinal or lateral force, and $X$ is the slip rat
     \centering
     \includegraphics[width=0.52\textwidth]{images/C14_9.png}
     \caption{Magic Formula: peak $D$, slope $BCD$ at the origin and effect of $E$ ($S_h$ and $S_v$ are horizontal and vertical offsets of the curve)}
+\end{figure}
+
+\subsubsection{From tire data to the model}
+In practice the tire data are collected (on a test bench, on the real vehicle, or from a detailed simulator) and represented as the \textbf{slip angle versus the force}, or the force normalized by its maximum. Each sample is one point, so the result is a kind of \textbf{point cloud} (Figure~\ref{fig:tire-fit}, left).
+
+The point cloud is then \textbf{fitted} to the parameters $B, C, D, E$ of the Magic Formula, either for a single tire or for a whole axle (axle characteristic). Since the Magic Formula is nonlinear in its parameters, this is a nonlinear least squares problem (Section~\ref{sec:least-squares}). The right part of the figure shows the fitted curves for different vertical loads $F_z$: the normalized peak force is lower for higher loads.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=3.6cm]{images/C14_12.png}
+    \hfill
+    \includegraphics[height=3.6cm]{images/C14_13.png}
+    \caption{Left: tire data as a point cloud of normalized lateral force versus slip angle. Right: Magic Formula fitted on front and rear axle data, for different vertical loads}
+    \label{fig:tire-fit}
 \end{figure}
 
 \subsubsection{Linear tire model}

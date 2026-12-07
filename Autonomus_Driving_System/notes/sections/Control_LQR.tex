@@ -1,0 +1,349 @@
+\section{Motion Control: Optimal Control and LQR}
+
+PID, Pure Pursuit and Stanley compute the command from the current error with a fixed, hand-tuned law. \textbf{Optimal control} takes a different approach: it chooses the command that \emph{minimizes a cost}, using a model of the system. In this section we recall the state-space form, write the linear single-track model in matrix form, and then introduce optimal control and its most famous method, the \textbf{Linear Quadratic Regulator} (LQR).
+
+\subsection{State-space model: recalls}
+A \textbf{dynamic system} describes how an input $u(t)$ influences an output $y(t)$ through the internal state $x(t)$, which captures the behaviour of the system over time. In general, the state evolves according to a differential equation:
+\[
+\dot x(t) = f\big(x(t)\big)
+\]
+or, for systems with control inputs:
+\[
+\dot x(t) = f\big(x(t), u(t)\big)
+\]
+This formulation is the basis to analyze the dynamics of a system, including its stability (e.g.\ with Lyapunov methods), and it is used in Kalman filters, LQR and Model Predictive Control (MPC).
+
+A \textbf{continuous, linear, time-invariant} (LTI) system is described by:
+\[
+\dot x(t) = A\, x(t) + B\, u(t), \qquad y(t) = C\, x(t) + D\, u(t)
+\]
+where:
+\begin{compactitemize}
+    \item $\dot x(t)$ is how the state changes over time, i.e.\ it predicts the future evolution of the state;
+    \item $A$ is the \textbf{system matrix}: it defines the linear dynamics, i.e.\ how the current state affects its own evolution;
+    \item $B$ is the \textbf{input matrix}: it defines how the control input acts on the states (how the inputs ``inject energy'' into the system);
+    \item $y(t)$ is the \textbf{output} vector, i.e.\ the observable behaviour;
+    \item $C$ is the \textbf{output matrix}, which maps the states to the outputs;
+    \item $D$ is the \textbf{direct feedthrough} matrix, which maps the inputs directly to the outputs (if present).
+\end{compactitemize}
+This form is essential because it allows the use of tools such as eigenvalue analysis and control design methods like LQR and MPC.
+
+In \textbf{discrete time} the signals are updated at fixed instants $kT$, where $T$ is the sampling period, and the equations become:
+\[
+x[k+1] = A_d\, x[k] + B_d\, u[k], \qquad y[k] = C_d\, x[k] + D_d\, u[k]
+\]
+where $A_d, B_d, C_d, D_d$ are obtained from the continuous-time matrices with a discretization technique (e.g.\ with Euler, $A_d = I + T A$ and $B_d = T B$).
+
+\subsubsection{Example: linear single-track model in matrix form}
+The linear single-track model of the vehicle models section is:
+\[
+\begin{aligned}
+\dot x &= v_x \cos\theta - v_y \sin\theta\\
+\dot y &= v_x \sin\theta + v_y \cos\theta\\
+\dot\theta &= r\\
+\dot v_x &= a_x + r\, v_y\\
+\dot v_y &= \frac{2C_f}{m}\left(\delta - \frac{v_y + l_f\, r}{v_x}\right) + \frac{2C_r}{m}\left(-\frac{v_y - l_r\, r}{v_x}\right) - r\, v_x\\
+\dot r &= \frac{2 l_f C_f}{I_z}\left(\delta - \frac{v_y + l_f\, r}{v_x}\right) + \frac{2 l_r C_r}{I_z}\left(\frac{v_y - l_r\, r}{v_x}\right)
+\end{aligned}
+\]
+With the state $x = [X, Y, \theta, v_x, v_y, r]^T$ and the input $u = [a_x, \delta]^T$, the matrices are the Jacobians of the right-hand side ($v_x$ is treated as a parameter in the tire terms):
+\[
+A =
+\begin{bmatrix}
+0 & 0 & -v_x\sin\theta - v_y\cos\theta & \cos\theta & -\sin\theta & 0\\
+0 & 0 & v_x\cos\theta - v_y\sin\theta & \sin\theta & \cos\theta & 0\\
+0 & 0 & 0 & 0 & 0 & 1\\
+0 & 0 & 0 & 0 & r & v_y\\
+0 & 0 & 0 & 0 & -\frac{2(C_f + C_r)}{m v_x} & -v_x - \frac{2(C_f l_f - C_r l_r)}{m v_x}\\[1mm]
+0 & 0 & 0 & 0 & -\frac{2(C_f l_f - C_r l_r)}{I_z v_x} & -\frac{2(C_f l_f^2 + C_r l_r^2)}{I_z v_x}
+\end{bmatrix},
+\qquad
+B =
+\begin{bmatrix}
+0 & 0\\ 0 & 0\\ 0 & 0\\ 1 & 0\\ 0 & \frac{2C_f}{m}\\[1mm] 0 & \frac{2 l_f C_f}{I_z}
+\end{bmatrix}
+\]
+Keeping only the velocity states $x = [v_x, v_y, r]^T$, and linearizing around straight driving ($r \approx 0$, $v_y \approx 0$, so the term $r\,v_y$ disappears), we get the compact form:
+\[
+A =
+\begin{bmatrix}
+0 & 0 & 0\\
+0 & -\frac{2(C_f + C_r)}{m v_x} & -\frac{2(C_f l_f - C_r l_r)}{m v_x} - v_x\\[1mm]
+0 & -\frac{2(C_f l_f - C_r l_r)}{I_z v_x} & -\frac{2(C_f l_f^2 + C_r l_r^2)}{I_z v_x}
+\end{bmatrix},
+\qquad
+B =
+\begin{bmatrix}
+1 & 0\\ 0 & \frac{2C_f}{m}\\[1mm] 0 & \frac{2 l_f C_f}{I_z}
+\end{bmatrix}
+\]
+The matrices depend on $v_x$: the model is linear only for a given speed.
+
+\begin{infobox}[Corrections to the matrices of the slides]
+Two entries of the matrices in the slides differ from the derivatives of the equations above. In the row of $\dot v_x = a_x + r\,v_y$, the derivative with respect to $r$ is $v_y$, while the slide has 0 there. In the row of $\dot r$, the derivative with respect to $v_y$ is $\frac{-2 l_f C_f + 2 l_r C_r}{I_z v_x} = -\frac{2(C_f l_f - C_r l_r)}{I_z v_x}$, with a minus sign, while the slide has it positive (in both the $6\times6$ and the $3\times3$ matrix). This is consistent with the sign correction of the $\dot r$ equation in the vehicle models section.
+\end{infobox}
+
+\subsubsection{The matrices C and D}
+$C$ and $D$ can be ignored:
+\begin{compactitemize}
+    \item if the outputs are the states themselves ($C = I$, $D = 0$);
+    \item in state-feedback control (e.g.\ LQR), where outputs are not explicitly required;
+    \item in many vehicle control applications, where outputs like lateral or heading error are derived directly from the states.
+\end{compactitemize}
+They are necessary to model specific outputs different from the states, and in observer design (e.g.\ the Kalman filter), where the outputs are the sensor measurements.
+
+\subsection{Optimal control}
+\textbf{Optimal control} determines the control input that minimizes (or maximizes) a \textbf{performance criterion}, usually expressed as a \textbf{cost function}. It takes into account the system dynamics, the desired performance and sometimes also constraints. Typical costs are the total energy used or the deviation from a desired state over a time horizon. The controller computes the optimal input at each time step from the current state.
+
+Compared to PID and other non-optimal controllers:
+\begin{compactitemize}
+    \item \textbf{Pros}:
+    \begin{compactitemize}
+        \item \textbf{optimality}: it minimizes a well-defined performance measure, which gives the best possible action given the dynamics;
+        \item \textbf{constraints}: it can handle input and state limits directly, which is difficult with a PID;
+        \item \textbf{performance}: it is usually better when the requirements are complex, or when the dynamics are nonlinear or time-varying.
+    \end{compactitemize}
+    \item \textbf{Cons}:
+    \begin{compactitemize}
+        \item \textbf{complexity}: the design can be computationally intensive, since it requires solving optimization problems, especially in real time;
+        \item \textbf{model dependence}: it requires an accurate model, and modeling errors degrade the performance;
+        \item \textbf{implementation}: real-time optimal controllers may need specialized hardware and software.
+    \end{compactitemize}
+\end{compactitemize}
+
+\subsubsection{Pole placement vs optimal control}
+In \textbf{pole placement}, a state feedback controller moves the closed-loop poles (the eigenvalues of the system matrix with feedback) to chosen locations in the complex plane, to guarantee stability and performance (faster response, less overshoot, etc.). However, it does not explicitly minimize a performance index, and the pole locations are found by trial and error or heuristics.
+
+\textbf{Optimal control} designs the controller by minimizing a cost function that balances performance and input effort, e.g.\ with the LQR. The key difference is that pole placement \emph{chooses the poles} to shape the dynamics, while optimal control \emph{minimizes a cost} to optimize both performance and effort. The poles of the optimal controller are a consequence of the chosen weights.
+
+\subsubsection{What does ``optimal'' mean?}
+\begin{examplebox}[Choosing how to go to work]
+We want to go from home to work, choosing between car, bike, bus and airplane, and we minimize a total cost that combines time and money:
+\[
+J = Q \cdot \text{time} + R \cdot \text{cost}
+\]
+where $Q$ weights the time (performance) and $R$ weights the money (effort).
+
+\textbf{Case 1: $Q = 1$, $R = 40$.}
+\begin{center}
+\small
+\begin{tabular}{l|c|c|c}
+Mode & Time (min) & Cost (\$) & $J$ \\ \hline
+Car & 30 & 10 & $1\cdot30 + 40\cdot10 = 430$ \\
+Bike & 60 & 0 & $1\cdot60 + 40\cdot0 = \mathbf{60}$ \\
+Bus & 40 & 3 & $1\cdot40 + 40\cdot3 = 160$ \\
+Airplane & 10 & 100 & $1\cdot10 + 40\cdot100 = 4010$
+\end{tabular}
+\end{center}
+Money weighs a lot, so the free option, the bike, is optimal.
+
+\textbf{Case 2: $Q = 10$, $R = 1$.}
+\begin{center}
+\small
+\begin{tabular}{l|c|c|c}
+Mode & Time (min) & Cost (\$) & $J$ \\ \hline
+Car & 30 & 10 & $10\cdot30 + 1\cdot10 = 310$ \\
+Bike & 60 & 0 & $10\cdot60 + 1\cdot0 = 600$ \\
+Bus & 40 & 3 & $10\cdot40 + 1\cdot3 = 403$ \\
+Airplane & 10 & 100 & $10\cdot10 + 1\cdot100 = \mathbf{200}$
+\end{tabular}
+\end{center}
+With a high weight on time, the fastest option, the airplane, becomes optimal despite its cost.
+
+\textbf{Case 3: $Q = 1$, $R = 20$.}
+\begin{center}
+\small
+\begin{tabular}{l|c|c|c}
+Mode & Time (min) & Cost (\$) & $J$ \\ \hline
+Car & 30 & 10 & $1\cdot30 + 20\cdot10 = 230$ \\
+Bike & 60 & 0 & $1\cdot60 + 20\cdot0 = \mathbf{60}$ \\
+Bus & 40 & 3 & $1\cdot40 + 20\cdot3 = 100$ \\
+Airplane & 10 & 100 & $1\cdot10 + 20\cdot100 = 2010$
+\end{tabular}
+\end{center}
+The bike is optimal again, because it costs nothing and money still weighs much more than time. By changing the weights $Q$ and $R$ we change which option is optimal. The same happens in a controller: the weights decide the balance between fast convergence and control effort.
+\end{examplebox}
+
+
+\subsection{The cost function}
+A \textbf{cost function} quantifies the trade-off between the desired performance and the control effort needed to achieve it. While pole placement does not explicitly balance performance and effort, optimal control does it systematically. The cost function:
+\begin{compactitemize}
+    \item penalizes the deviations of the state $x(t)$ from the desired trajectory;
+    \item penalizes excessive control inputs $u(t)$, to reduce actuator wear or energy consumption.
+\end{compactitemize}
+
+The standard quadratic cost is:
+\[
+\boxed{J = \int_0^\infty \left( x^T Q\, x + u^T R\, u \right) dt}
+\]
+where:
+\begin{compactitemize}
+    \item $x^T Q\, x$ penalizes the deviations of the state (\textbf{performance term});
+    \item $u^T R\, u$ penalizes the control effort (\textbf{effort term});
+    \item $Q$ is a \textbf{positive semi-definite} matrix that weights the states;
+    \item $R$ is a \textbf{positive definite} matrix that weights the inputs.
+\end{compactitemize}
+The optimal control law has the form of a \textbf{state feedback}:
+\[
+u = -K\, x
+\]
+where $K$ is the optimal gain matrix that minimizes $J$, subject to the dynamics $\dot x = A x + B u$.
+
+The integral accumulates the error over time: a state that converges \textbf{slowly} to zero accumulates a large cost (worse performance), while a \textbf{fast} convergence gives a small cost (better performance). The states are squared because we do not want negative values to cancel positive ones in the sum. This makes the cost a \textbf{quadratic} function, which has a well-defined minimum.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{images/C18_1.png}
+    \caption{Slow (left) and fast (right) convergence of a state to zero: the squared state, whose integral is the cost, is much smaller with a fast convergence}
+\end{figure}
+
+\subsubsection{Quadratic functions and global minimum}
+\noindent\begin{minipage}[c]{0.74\textwidth}
+Quadratic functions are common in optimization because they are \textbf{convex} and have a well-defined minimum. For example, in two variables:
+\[
+z = x^2 + y^2
+\]
+is a paraboloid with its global minimum at $x = 0$, $y = 0$. Its value increases as we move away from the origin, in every direction.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.22\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C18_2.png}
+    \captionof{figure}{$z = x^2 + y^2$}
+\end{minipage}
+
+\subsubsection{The weighting matrices Q and R}
+With the state $x = [x_1, x_2, \dots, x_n]^T$, the matrix $Q$ is usually \textbf{diagonal}:
+\[
+Q =
+\begin{bmatrix}
+Q_1 & 0 & \cdots & 0\\
+0 & Q_2 & \cdots & 0\\
+\vdots & \vdots & \ddots & \vdots\\
+0 & 0 & \cdots & Q_n
+\end{bmatrix}
+\qquad\Longrightarrow\qquad
+x^T Q\, x = \sum_{i=1}^{n} Q_i\, x_i^2
+\]
+so each $Q_i$ is the penalty on the state $x_i$. Increasing $Q_i$ increases the penalty on $x_i$, so the controller works harder to bring that state to zero. In the same way, $R$ weights the inputs $u = [u_1, \dots, u_m]^T$ and prevents the controller from using excessive control effort.
+
+In practice: a large $Q$ relative to $R$ gives a fast, aggressive controller that uses a lot of input; a large $R$ relative to $Q$ gives a gentle controller that saves effort but converges slowly. Only the ratio between $Q$ and $R$ matters. A common starting point (\textbf{Bryson's rule}) is $Q_i = 1/x_{i,max}^2$ and $R_j = 1/u_{j,max}^2$, where $x_{i,max}$ and $u_{j,max}$ are the largest acceptable values. This also makes states and inputs with different units comparable, like the weighted residuals of the least squares chapters.
+
+\begin{infobox}[Positive definite or semi-definite?]
+One slide says that $Q$ is positive \emph{definite}, so that $x^T Q\, x > 0$, while another says positive \emph{semi-definite}. Semi-definite is enough ($x^T Q\, x \ge 0$): some states may have zero weight, if we do not care about them. $R$, instead, must be positive \emph{definite}, because its inverse appears in the solution ($K = R^{-1} B^T P$) and every input must have a cost.
+\end{infobox}
+
+\subsection{Linear Quadratic Regulator (LQR)}
+The \textbf{Linear Quadratic Regulator} (LQR) designs a controller that regulates the state of a \textbf{linear} system by minimizing a \textbf{quadratic} cost. It is widely used when the goal is to balance performance and control effort. LQR finds the control law
+\[
+u(t) = -K\, x(t)
+\]
+that minimizes:
+\[
+J = \int_0^\infty \left( x^T Q\, x + u^T R\, u \right) dt
+\]
+where $x(t)$ is the state, $u(t)$ the control input (actuator effort), and $Q$ and $R$ the weights on the state deviations and on the control effort.
+
+\subsubsection{Types of LQR}
+\begin{compactitemize}
+    \item \textbf{Standard LQR}: quadratic cost in state and input, linear system, no constraints. It computes the input from the feedback of the current state.
+    \item \textbf{Infinite horizon LQR}: the cost is minimized over an infinite time horizon. The control law is derived from the \textbf{Algebraic Riccati Equation} (ARE), and it is commonly used when long-term stability is desired.
+    \item \textbf{Finite horizon LQR}: the cost is minimized over a fixed time horizon. It is more computationally intensive, since the gain changes over time (it is computed backwards in time with the Riccati difference equation), but it can handle specific time constraints.
+    \item \textbf{Constrained LQR}: it adds constraints on inputs and/or states, e.g.\ actuator saturation. It is often solved with constrained formulations (LQRC) or with Model Predictive Control (MPC) for real-time constraint handling.
+    \item \textbf{Robust LQR}: it handles uncertainties or perturbations in the dynamics or in the environment, guaranteeing stability even with modeling errors or unexpected disturbances.
+\end{compactitemize}
+
+\subsubsection{Designing an LQR}
+\begin{enumerate}
+    \item \textbf{Develop a linear model}: derive the state-space equations of the system, $\dot x = A x + B u$ (linearizing it if it is nonlinear).
+    \item \textbf{Choose $Q$ and $R$}: they set the trade-off between state deviations and control effort.
+    \item \textbf{Find the optimal gain}: compute $K = \mathrm{lqr}(A, B, Q, R)$, the gain that minimizes the cost.
+    \item \textbf{Simulate}: implement the controller and simulate the response to various inputs.
+    \item \textbf{Iterate}: adjust $Q$ and $R$ and simulate again until the desired performance is achieved.
+\end{enumerate}
+
+\subsubsection{Solving the LQR}
+There are several ways to find $K$:
+\begin{compactitemize}
+    \item \textbf{brute force} (inefficient): evaluate the cost for many values of $K$ and keep the best one. It is simple, but very expensive for large systems;
+    \item \textbf{learning methods} (e.g.\ gradient descent): adjust $K$ iteratively following the gradient of the cost. They scale better than brute force, but they need careful tuning and convergence analysis;
+    \item \textbf{analytical solution with the Algebraic Riccati Equation} (ARE): the most efficient and widely used method, which gives the exact optimal gain.
+\end{compactitemize}
+
+The ARE is the matrix equation:
+\[
+\boxed{P A + A^T P - P B R^{-1} B^T P + Q = 0}
+\]
+where $P$ is the unknown (a symmetric positive definite matrix). Once $P$ is found, the optimal gain is:
+\[
+\boxed{K = R^{-1} B^T P}
+\]
+The matrix $P$ has a simple meaning: the minimum cost from an initial state $x_0$ is $J^* = x_0^T P\, x_0$. The ARE is nonlinear in $P$ (because of the term $P B R^{-1} B^T P$), so it is solved numerically, e.g.\ with Riccati iterations or dedicated matrix solvers. A solution exists if the system can be stabilized by the input (i.e.\ $(A, B)$ is stabilizable), and then the closed loop $\dot x = (A - BK)\,x$ is stable.
+
+The steps to use the ARE are:
+\begin{enumerate}
+    \item \textbf{set up the system}: get $A$ and $B$ from the linear model, and choose the weights $Q$ and $R$;
+    \item \textbf{solve the ARE} for $P$ with a numerical method;
+    \item \textbf{compute the gain} $K = R^{-1} B^T P$;
+    \item \textbf{use the gain} in the feedback law $u(t) = -K x(t)$.
+\end{enumerate}
+
+\subsubsection{LQR assumptions}
+LQR is based on three assumptions:
+\begin{compactitemize}
+    \item \textbf{current state for the future behaviour}: LQR does not explicitly predict future states. It assumes that the system evolves predictably according to its (linear) dynamics, and it computes the control from the current state only;
+    \item \textbf{infinite horizon}: the cost is minimized as if the system continued forever, assuming that it stabilizes over time;
+    \item \textbf{feedback control}: the input is computed at each step from the current state with $u(t) = -K x(t)$, and the gain $K$ is computed once and kept fixed.
+\end{compactitemize}
+For a vehicle the matrices depend on the speed, so in practice $K$ is recomputed when the speed changes (as in the example below). The main limitation of LQR, i.e.\ no explicit constraints and no prediction of the reference ahead, is what MPC addresses.
+
+\subsection{Example: LQR lateral control}
+As an example we consider the \textbf{LQR steering control} code of PythonRobotics. The model is kinematic, and the state contains the \textbf{lateral error}, the \textbf{heading error} and their derivatives, while the input is the steering angle:
+\[
+x_t = \left[\, e_t,\ \dot e_t,\ \theta_t,\ \dot\theta_t \,\right]^T, \qquad u_t = \delta_t
+\]
+where $e$ is the lateral error (the distance between the vehicle and the reference path), $\theta$ the heading error (the difference between the heading of the vehicle and that of the path), and $\dot e$, $\dot\theta$ their rates of change.
+
+The algorithm runs at every time step:
+\begin{enumerate}
+    \item \textbf{Nearest point}: find the index of the closest point of the reference trajectory and the lateral error:
+    \[
+    \texttt{ind},\ e = \texttt{calc\_nearest\_index}(\texttt{state}, c_x, c_y, c_{yaw})
+    \]
+    \item \textbf{Heading error}: compute the difference between the heading of the vehicle and the heading of the path at that point, normalized to $[-\pi, \pi]$ by the function \texttt{pi\_2\_pi}:
+    \[
+    \theta_e = \texttt{pi\_2\_pi}(\texttt{yaw} - c_{yaw}[\texttt{ind}])
+    \]
+    \item \textbf{System matrices}: build the discrete-time model, with $v$ the speed, $L$ the wheelbase and $dt$ the time step:
+    \[
+    A =
+    \begin{bmatrix}
+    1 & dt & 0 & 0\\
+    0 & 0 & v & 0\\
+    0 & 0 & 1 & dt\\
+    0 & 0 & 0 & 0
+    \end{bmatrix},
+    \qquad
+    B =
+    \begin{bmatrix}
+    0\\ 0\\ 0\\ \frac{v}{L}
+    \end{bmatrix}
+    \]
+    The rows mean: $e_{k+1} = e_k + dt\,\dot e_k$; $\dot e_{k+1} = v\,\theta_k$ (the lateral error grows with the heading error, $v\sin\theta \approx v\theta$); $\theta_{k+1} = \theta_k + dt\,\dot\theta_k$; $\dot\theta_{k+1} = \frac{v}{L}\,\delta_k$ (the kinematic yaw rate $v\tan\delta/L \approx v\delta/L$).
+    \item \textbf{Feedback gain}: solve the \textbf{discrete-time} Riccati equation (DARE) with \texttt{dlqr}:
+    \[
+    K = \mathrm{dlqr}(A, B, Q, R)
+    \]
+    In discrete time the equation becomes $P = A^T P A - A^T P B\,(R + B^T P B)^{-1} B^T P A + Q$, with $K = (R + B^T P B)^{-1} B^T P A$.
+    \item \textbf{State vector}: build $x = [e,\ \dot e,\ \theta_e,\ \dot\theta_e]^T$, where the derivatives are computed as finite differences with the previous step.
+    \item \textbf{Control input}: the steering angle is the sum of a \textbf{feedforward} and a \textbf{feedback} term:
+    \[
+    \delta = f_f + f_b
+    \]
+    The feedforward term is the steering needed to follow the curvature $k$ of the path at the closest point (from the kinematic bicycle model, $\delta = \arctan(L k)$), and the feedback term corrects the errors:
+    \[
+    f_f = \operatorname{atan2}(L \cdot k,\ 1), \qquad f_b = \texttt{pi\_2\_pi}\big((-K x)_{0,0}\big)
+    \]
+\end{enumerate}
+This is the feedforward + feedback structure seen in the PID section: the feedforward does most of the work on a known curve, and the LQR feedback only corrects the deviations.
+
+{\footnotesize\noindent\textbf{References:} PythonRobotics, \emph{LQR steer control} (code and documentation).\par}

@@ -1,0 +1,329 @@
+\section{Motion Control: Model Predictive Control (MPC)}
+
+LQR computes the optimal feedback gain once, assuming an infinite horizon and no constraints. \textbf{Model Predictive Control} (MPC) removes these limitations: at every time step it uses a model to \textbf{predict} the future behaviour of the system over a finite horizon, and it solves an optimization problem \textbf{with constraints} to choose the best sequence of inputs. In this section we introduce MPC, its formulation, an example of combined lateral and longitudinal control, and the solvers used to implement it.
+
+\subsection{What is MPC}
+\textbf{Model Predictive Control} is an advanced control strategy that uses a mathematical model of the system to predict its future behaviour. At each time step it optimizes a sequence of control actions by solving a \textbf{constrained optimization problem}, so that the system works efficiently while respecting its constraints. In short: we use a (simplified) model of the process to predict its (likely) future evolution, and we choose the best control action.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.65\textwidth]{images/C19_1.png}
+    \caption{MPC: a model-based optimizer uses a prediction model to compute the inputs $u(t)$ that make the outputs $y(t)$ follow the set-points $r(t)$}
+\end{figure}
+
+\subsubsection{Prediction over the horizon}
+At time $k$ the controller knows the past inputs and outputs, and it looks at the future over a \textbf{prediction horizon} of $p$ steps. With the model it predicts how the output will evolve for a candidate sequence of future inputs, and it chooses the sequence that makes the predicted output follow the reference trajectory best.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/C19_2.png}
+    \caption{Prediction over the horizon: reference trajectory, predicted and measured output, predicted and past control inputs}
+\end{figure}
+
+Only the \textbf{first input} of the optimal sequence is applied to the plant. At the next step a new measurement arrives, the horizon shifts forward by one sample, and the whole problem is solved again. This is called the \textbf{receding horizon} principle, and it is what turns an open-loop optimization into a feedback controller: every new solution starts from the measured state, so errors and disturbances are corrected continuously.
+
+\subsubsection{History and applications}
+The evolution of MPC:
+\begin{compactitemize}
+    \item \textbf{1960s--1970s}: MPC was born in the process industries, specifically in chemical and petrochemical plants. Early implementations focused on linear systems and depended heavily on the available computing power;
+    \item \textbf{1980s}: wide adoption thanks to the increased computing power, with methods like Dynamic Matrix Control (DMC) and Generalized Predictive Control (GPC);
+    \item \textbf{1990s--today}: extension to nonlinear systems and real-time applications, thanks to faster computers and robust algorithms.
+\end{compactitemize}
+
+Over time each new application area brought a new type of MPC:
+\begin{compactitemize}
+    \item 1970--2000: process control $\rightarrow$ linear MPC (and some nonlinear);
+    \item 2001--2010: automotive control $\rightarrow$ explicit and hybrid MPC;
+    \item after 2005: aerospace systems and UAVs $\rightarrow$ linear time-varying MPC;
+    \item after 2005: information and communication technologies (wireless networks, cloud) $\rightarrow$ distributed/decentralized MPC;
+    \item after 2010: energy, finance, automotive, water $\rightarrow$ stochastic MPC;
+    \item after 2010: industrial production $\rightarrow$ embedded optimization solvers for MPC;
+    \item today: machine learning $\rightarrow$ data-driven MPC.
+\end{compactitemize}
+
+Today MPC is applied in process control (chemical, petrochemical and pharmaceutical industries), in the \textbf{automotive} field (ADAS and autonomous vehicle control), in energy systems (smart grids and renewables), in robotics (motion planning and collision avoidance) and in aerospace (trajectory optimization and control of UAVs).
+
+In industry, MPC is the most important advanced control technology after the PID. In a survey of control experts, 78\% rated it as high-impact (second only to PID, at 100\%). Its impact is also expected to grow: 62\% of the respondents saw a high impact at the time of the survey and 85\% expected one in the following five years.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[height=5.8cm]{images/C19_3.png}
+        \caption{Industry impact ratings}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[height=5.8cm]{images/C19_4.png}
+        \caption{Current and future impact}
+    \end{subfigure}
+    \caption{Surveys on the impact of control technologies in industry: MPC is right after PID}
+\end{figure}
+
+\subsubsection{Pros and cons}
+\begin{compactitemize}
+    \item \textbf{Pros}:
+    \begin{compactitemize}
+        \item \textbf{optimality}: the control actions are optimal, since an optimization problem is solved at each step;
+        \item \textbf{constraint handling}: system constraints (e.g.\ input and output limits) are included naturally;
+        \item \textbf{prediction}: it anticipates the future behaviour using the model;
+        \item \textbf{flexibility}: it handles multi-variable systems and nonlinear dynamics.
+    \end{compactitemize}
+    \item \textbf{Cons}:
+    \begin{compactitemize}
+        \item \textbf{computational demand}: it requires significant real-time computing resources, especially for complex systems;
+        \item \textbf{model dependency}: it relies on the accuracy of the model, and modeling errors degrade the performance;
+        \item \textbf{implementation complexity}: designing and tuning an MPC can be challenging;
+        \item \textbf{latency}: the computation time may affect the performance in fast systems.
+    \end{compactitemize}
+\end{compactitemize}
+
+\subsubsection{Types of MPC}
+\begin{compactitemize}
+    \item \textbf{Linear MPC}: the model is linear; suitable for processes with predictable and linear behaviour.
+    \item \textbf{Nonlinear MPC}: it uses nonlinear models, for systems where linear approximations are not enough.
+    \item \textbf{Robust MPC}: it handles uncertainties in the model and external disturbances, guaranteeing stability in bad and unknown scenarios.
+    \item \textbf{Stochastic MPC}: it uses probabilistic models and uncertainty quantification, to optimize the performance under randomness and noise.
+    \item \textbf{Distributed/decentralized MPC}: it splits the control problem among several controllers or regions; ideal for large-scale systems like power grids or multi-robot coordination.
+    \item \textbf{Explicit MPC}: the control law is pre-computed offline and stored in a look-up table, for a fast real-time application.
+    \item \textbf{Data-driven MPC}: it uses data (e.g.\ machine learning models) instead of physics-based models, for systems that are complex or impossible to model.
+\end{compactitemize}
+
+\subsection{MPC scheme}
+An MPC controller is made of four parts:
+\begin{compactitemize}
+    \item a \textbf{vehicle model}, which predicts the future states of the vehicle from the current state and the future inputs;
+    \item an \textbf{optimizer/solver}, which at each time step minimizes a cost function, subject to the constraints on states and inputs;
+    \item a \textbf{trajectory reference}, i.e.\ the desired trajectory, which the optimizer tries to follow by reducing the future errors;
+    \item a \textbf{feedback loop}: the actual state of the vehicle is measured and fed back, to update the predictions and corrections continuously.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{images/C19_5.png}
+    \caption{MPC scheme: the model predicts the states over the horizon, the solver minimizes the cost of the future errors subject to the constraints, and the inputs are applied to the vehicle}
+\end{figure}
+
+For example, for trajectory tracking:
+\begin{compactitemize}
+    \item the \textbf{vehicle model} is a single-track model in curvilinear (Frenet) coordinates, with states (position, heading, speeds, yaw rate) and inputs (steering angle, throttle, brake);
+    \item the \textbf{HPIPM solver} solves the optimization problem, with a cost that includes velocity and path tracking errors, progression along the path and input changes;
+    \item the \textbf{constraints} enforce the physical and operational limits (e.g.\ speed, throttle, steering angle).
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{images/C19_6.png}
+    \caption{Example of MPC scheme for trajectory tracking}
+\end{figure}
+
+The main terms of MPC are:
+\begin{compactitemize}
+    \item \textbf{states}: the variables that represent the condition of the system, which evolve according to the dynamics and the inputs;
+    \item \textbf{inputs}: the control actions applied to the system (e.g.\ steering angle, throttle, brake), which are optimized by the MPC;
+    \item \textbf{plant}: the real physical system being controlled (e.g.\ the vehicle), which reacts to the inputs and provides feedback on its state;
+    \item \textbf{model}: the mathematical representation of the plant dynamics, used to predict the future states. An accurate model is crucial for a good performance;
+    \item \textbf{horizon}: the future time period over which predictions and optimization are performed, divided into time steps (prediction horizon);
+    \item \textbf{constraints}: the physical and operational limits on states and inputs, such as speed limits, steering bounds or safety margins;
+    \item \textbf{bounds}: specific numerical limits on inputs and states (e.g.\ maximum acceleration or maximum steering angle);
+    \item \textbf{solver}: the optimization algorithm that computes the optimal inputs by minimizing the cost while respecting the constraints.
+\end{compactitemize}
+
+\subsection{MPC formulation}
+\subsubsection{Cost function}
+The cost function defines the objective to minimize over the prediction horizon. It balances tracking performance and control effort, and it penalizes deviations and rapid input changes. A general form is:
+\[
+\boxed{J = \sum_{k=0}^{N-1} \left( \left\| x_k - x_{ref,k} \right\|_Q^2 + \left\| u_k \right\|_R^2 + \left\| \Delta u_k \right\|_S^2 \right)}
+\]
+where:
+\begin{compactitemize}
+    \item $x_k$ is the state at step $k$ and $x_{ref,k}$ the reference state;
+    \item $u_k$ is the control input at step $k$;
+    \item $\Delta u_k = u_k - u_{k-1}$ is the change of the control input;
+    \item $Q, R, S$ are the weighting matrices for the state error, the control effort and the input changes;
+    \item $N$ is the prediction horizon;
+    \item $\|v\|_M^2 = v^T M\, v$ is the weighted squared norm.
+\end{compactitemize}
+This is the LQR cost of the previous section, but over a \textbf{finite} horizon, with a \textbf{reference} to track and an extra term $\|\Delta u_k\|_S^2$ that penalizes abrupt input changes, i.e.\ it makes the control smoother (e.g.\ no sudden steering).
+
+\subsubsection{Optimization problem}
+The MPC optimization problem is:
+\[
+\min_{\{u_k\}_{k=0}^{N-1}} \ \sum_{k=0}^{N-1} \left( \left\| x_k - x_{ref,k} \right\|_Q^2 + \left\| u_k \right\|_R^2 + \left\| \Delta u_k \right\|_S^2 \right)
+\]
+subject to:
+\[
+\begin{aligned}
+x_{k+1} &= f(x_k, u_k), \quad k = 0, \dots, N-1 && \text{(system dynamics)}\\
+x_0 &= x_{current} && \text{(initial state)}\\
+x_k &\in \mathcal{X}, \quad u_k \in \mathcal{U} && \text{(state and input constraints)}\\
+\Delta u_k &\in \mathcal{U}_\Delta && \text{(rate-of-change constraints)}
+\end{aligned}
+\]
+where $\mathcal{X}$ and $\mathcal{U}$ are the admissible sets of states and inputs, $\mathcal{U}_\Delta$ is the admissible set of input changes, and $f(x_k, u_k)$ is the (discrete-time) model. The goal is the optimal input sequence $\{u_k\}_{k=0}^{N-1}$ that minimizes the cost and satisfies all the constraints.
+
+The dynamics appear as constraints: the states $x_1, \dots, x_N$ are not free, but are determined by the inputs through the model. If the model is linear and the constraints are linear inequalities (e.g.\ $u_{min} \le u_k \le u_{max}$), the problem is a \textbf{Quadratic Program} (QP), which can be solved quickly and reliably. If the model is nonlinear, it is a \textbf{Nonlinear Program} (NLP). Without constraints and with $N \to \infty$, a linear MPC gives the same control as the LQR.
+
+\subsection{MPC design and implementation}
+\subsubsection{What to design}
+\begin{compactitemize}
+    \item \textbf{Model}: which type (linear, nonlinear or data-driven)? A simplified or a detailed representation?
+    \item \textbf{States}: which variables to include (e.g.\ position, velocity, heading)? How do they affect the control performance and the computation?
+    \item \textbf{Inputs}: which control actions are available (e.g.\ steering, throttle, brake)? Are there limits on their rate of change?
+    \item \textbf{Constraints}: which physical limits must be enforced (e.g.\ speed, steering angle)? Should they include operational or safety margins?
+    \item \textbf{Horizon}: how far in the future to predict? Shorter horizons reduce the computation but may miss long-term effects.
+    \item \textbf{Sampling time}: how often to update the control? Shorter sampling times improve responsiveness but increase the computation.
+    \item \textbf{Solver}: which solver (e.g.\ QP or NLP)? Must it be real-time capable, with guaranteed convergence?
+    \item \textbf{Execution time}: can the solver and the control update run within the real-time limits of the system? How to balance accuracy and efficiency?
+\end{compactitemize}
+
+\subsubsection{Implementation steps}
+\begin{enumerate}
+    \item \textbf{Model identification}: develop or identify a dynamic model of the system (linear, nonlinear or data-driven) that captures the key dynamics for control.
+    \item \textbf{States and inputs}: choose measurable states (e.g.\ position, velocity) and controllable inputs (e.g.\ steering angle, throttle).
+    \item \textbf{Constraints}: define the physical and operational constraints on states and inputs (e.g.\ speed limits, bounds on the control effort), including rate-of-change constraints for smoother actions.
+    \item \textbf{Design requirements}: define the objectives (e.g.\ tracking performance, stability), and choose the prediction horizon and the sampling time from the system dynamics.
+    \item \textbf{Optimization problem}: write a cost function that balances tracking, control effort and input smoothness, and include the dynamics and the constraints.
+    \item \textbf{Solver}: choose a real-time capable solver (e.g.\ QP or NLP) according to the complexity of the problem.
+    \item \textbf{Implement and test}: validate the MPC in simulation, then test it on the physical system, tuning the parameters for robustness.
+    \item \textbf{Deploy and monitor}: integrate the MPC in the system with real-time operation, and keep monitoring and refining it over time.
+\end{enumerate}
+
+\subsection{MPC for autonomous driving}
+In autonomous driving MPC is used for:
+\begin{compactitemize}
+    \item \textbf{trajectory planning and tracking}: following a desired trajectory while avoiding obstacles, balancing smooth driving, safety and energy efficiency;
+    \item \textbf{collision avoidance}: predicting the motion of the vehicle to keep safe distances from obstacles, pedestrians and other vehicles, and updating the path to adapt to moving objects;
+    \item \textbf{lane keeping and lane changing}: keeping the vehicle in its lane with steering and throttle, and performing smooth and safe lane changes in traffic;
+    \item \textbf{intersection and merging control}: coordinating the motion at intersections and merges while minimizing delays;
+    \item \textbf{energy optimization}: minimizing the energy consumption by optimizing acceleration, braking and speed profiles.
+\end{compactitemize}
+
+\subsubsection{Example: combined lateral and longitudinal control}
+This example applies MPC to control both the \textbf{lateral and longitudinal dynamics} of an autonomous car. The objective is to track the trajectory while keeping the vehicle stable, respecting the physical constraints and producing smooth control actions. The main challenges are:
+\begin{compactitemize}
+    \item balancing accurate path following and vehicle stability;
+    \item handling the coupling between lateral and longitudinal dynamics;
+    \item respecting physical constraints, such as steering limits and the friction ellipse;
+    \item computing the optimal actions in real time.
+\end{compactitemize}
+
+The model is the dynamic single-track model in the \textbf{Frenet frame} (vehicle models section), so $n_t$ is the lateral deviation and $\mu_t$ the heading error. The stage cost is:
+\[
+J_{MPC}(x_t, u_t) = q_n\, n_t^2 + q_\mu\, \mu_t^2 + q_v\, v_t^2 + q_r + u^T R\, u + B(x_t)
+\]
+where:
+\begin{compactitemize}
+    \item $q_n\, n_t^2$ penalizes the lateral deviation $n_t$ from the reference path;
+    \item $q_\mu\, \mu_t^2$ penalizes the heading error $\mu_t$;
+    \item $q_v\, v_t^2$ penalizes the deviation from the desired velocity (so $v_t$ here is the velocity error);
+    \item $B(x_t) = q_B\, \alpha_r^2$ penalizes the rear slip angle $\alpha_r$, to keep the vehicle stable (a large rear slip means oversteer);
+    \item $u^T R\, u$ penalizes the \textbf{rates} of the control inputs, with $R$ diagonal.
+\end{compactitemize}
+The term written $q_r$ in the slide is not explained (it may be an incomplete term, e.g.\ a weight on the yaw rate $r$): check it with the professor.
+
+The optimization problem over the horizon $T$ is:
+\[
+\begin{aligned}
+\min_{X, U} \quad & \sum_{t=0}^{T} J_{MPC}(x_t, u_t)\\
+\text{s.t.} \quad & x_0 = \hat x\\
+& x_{t+1} = f_t^d(x_t, u_t)\\
+& x_t \in \mathcal{X}_{track}, \quad x_t \in \mathcal{X}_{ellipse}\\
+& a_t \in \mathcal{A}, \quad u_t \in \mathcal{U}, \qquad t = 0, \dots, T
+\end{aligned}
+\]
+where:
+\begin{compactitemize}
+    \item $X = [x_0, \dots, x_T]$ is the predicted state trajectory and $U = [u_0, \dots, u_T]$ the inputs over the horizon;
+    \item $\hat x$ is the current (measured) curvilinear state;
+    \item $\mathcal{X}_{track}$ constrains the lateral deviation $n_t$, so that the vehicle stays on the track;
+    \item $\mathcal{X}_{ellipse}$ is the \textbf{friction ellipse} constraint: the combined longitudinal and lateral tire forces must stay inside the grip limit (the GG diagram of the vehicle models section), to keep the vehicle stable;
+    \item $\mathcal{A}$ are box constraints on the physical inputs $a_t$, such as the steering angle $\delta$ and the brake/drive command $D$;
+    \item $\mathcal{U}$ constrains the rates of change of the inputs;
+    \item $f_t^d(x_t, u_t)$ is the discrete-time model of the vehicle.
+\end{compactitemize}
+Here the physical inputs $a_t$ (steering, throttle/brake) are part of the state, and the optimized inputs $u_t$ are their \textbf{rates}. This is why $u^T R\, u$ penalizes the rates, and why there are two sets of constraints: one on the values ($\mathcal{A}$) and one on the rates ($\mathcal{U}$).
+
+\subsubsection{Combined or separated dynamics}
+Controlling lateral and longitudinal dynamics with \textbf{one MPC} (combined) has these properties:
+\begin{compactitemize}
+    \item \textbf{Pros}: holistic control, since both dynamics are handled together for a better overall performance; adaptability to different driving conditions, such as sharp turns or sudden stops; improved safety, thanks to the coupled dynamics and the rear slip constraints.
+    \item \textbf{Cons}: higher computational complexity, since the coupled problem needs more computing power; careful tuning of weights and constraints to balance lateral and longitudinal objectives; some solvers may struggle with convergence or speed, depending on the constraints.
+\end{compactitemize}
+
+Using \textbf{two separate controllers} (separated) has instead:
+\begin{compactitemize}
+    \item \textbf{Pros}: simplicity, since decoupling reduces the complexity; independent tuning of lateral and longitudinal parameters; faster computation, since the problems are smaller; well-established techniques for lateral (e.g.\ lane keeping) and longitudinal (e.g.\ cruise control) control.
+    \item \textbf{Cons}: suboptimal performance, because the interactions between the two dynamics are not considered; coordination challenges between the two controllers, which can introduce delays or inconsistencies; limited flexibility in highly dynamic or tightly coupled scenarios, such as evasive manoeuvres or sharp turns; extra tuning effort to make the two controllers work together.
+\end{compactitemize}
+
+\subsection{Solvers}
+\noindent\begin{minipage}[c]{0.72\textwidth}
+A \textbf{solver} is an algorithm or software tool that computes the optimal solution of an optimization problem. In MPC it minimizes the cost function while satisfying the constraints, at each time step. Since the problem is solved again at every step, the previous solution is a very good starting point (\textbf{warm start}) for the next one.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.21\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C19_7.png}
+    \captionof{figure}{Path to the minimum}
+\end{minipage}
+
+\medskip
+The main types of solvers are:
+\begin{compactitemize}
+    \item \textbf{Quadratic Programming (QP)} solvers: for problems with a quadratic cost and linear constraints; common in linear MPC;
+    \item \textbf{Nonlinear Programming (NLP)} solvers: for nonlinear costs and constraints; essential for nonlinear MPC;
+    \item \textbf{interior-point} solvers: efficient for large problems; they enforce the constraints with \textbf{barrier functions}, which grow to infinity at the boundary of the feasible region;
+    \item \textbf{active-set} solvers: they focus on the constraints that are active (i.e.\ satisfied with equality) at the solution; well suited when the set of active constraints changes little between steps;
+    \item \textbf{real-time} solvers: tailored for fast execution with guaranteed computation time; common in embedded MPC (e.g.\ OSQP, qpOASES).
+\end{compactitemize}
+
+Popular solvers are:
+\begin{compactitemize}
+    \item \textbf{IPOPT} (Interior Point OPTimizer): a powerful nonlinear programming solver, common in nonlinear MPC;
+    \item \textbf{HPIPM} (High-Performance Interior Point Method): designed for fast and reliable MPC, especially on embedded systems;
+    \item \textbf{OSQP} (Operator Splitting QP): for convex quadratic programs, optimized for speed and robustness in real-time MPC;
+    \item \textbf{qpOASES}: an active-set solver for online quadratic programming;
+    \item \textbf{Gurobi} and \textbf{CPLEX}: commercial solvers for many problem types, known for high performance and reliability.
+\end{compactitemize}
+
+Some optimization tools integrate the solvers and simplify formulating and solving MPC problems:
+\begin{compactitemize}
+    \item \textbf{CasADi}: a symbolic framework for nonlinear optimization, often used with IPOPT;
+    \item \textbf{ACADOS}: an open-source tool tailored for MPC, supporting HPIPM and OSQP;
+    \item \textbf{MATLAB MPC Toolbox}: a user-friendly interface to design and simulate MPC;
+    \item \textbf{CVXPY}: a Python library for convex optimization, which integrates solvers like OSQP and Gurobi;
+    \item \textbf{Forces Pro}: a commercial tool for real-time optimization, specialized in MPC for automotive and robotics.
+\end{compactitemize}
+
+\begin{infobox}[Tools used in the course]
+\textbf{CVXPY} is a flexible Python library for convex optimization. It is used in PythonRobotics, it supports several solvers (e.g.\ OSQP, Gurobi), and it is well documented and beginner-friendly, so it is good for learning and fast prototyping. \textbf{CasADi} is a symbolic framework for optimization, with nonlinear programming and automatic differentiation. It is available in Python, MATLAB and C++, it integrates efficiently with IPOPT for nonlinear MPC, and it is easy to use and robust, both for research and for practical applications.
+\end{infobox}
+
+\subsection{MPC vs PID}
+\begin{compactitemize}
+    \item \textbf{Advantages of MPC over PID}:
+    \begin{compactitemize}
+        \item \textbf{constraints}: MPC explicitly includes constraints on inputs and outputs, while PID cannot;
+        \item \textbf{multi-variable control}: MPC is well suited for multi-input multi-output (MIMO) systems, while a PID controls a single variable;
+        \item \textbf{prediction}: MPC predicts the future states with a model and acts in advance, while PID reacts to current and past errors;
+        \item \textbf{robustness}: if well designed, MPC handles disturbances and uncertainties better.
+    \end{compactitemize}
+    \item \textbf{Advantages of PID over MPC}:
+    \begin{compactitemize}
+        \item \textbf{simplicity}: PID is easier to implement, tune and understand;
+        \item \textbf{low computational demand}: it is very cheap, ideal for real-time control with minimal resources;
+        \item \textbf{no model required}: it can be used on systems with unknown dynamics;
+        \item \textbf{fast response}: it has minimal latency, so it is effective in high-speed applications.
+    \end{compactitemize}
+\end{compactitemize}
+
+\subsubsection{MPC in a real control scheme}
+\noindent\begin{minipage}[c]{0.56\textwidth}
+In a real system, MPC does not replace all the other controllers: it sits in the middle of a hierarchy. A \textbf{high-level optimizer} (strategic planner) computes the reference trajectory, e.g.\ with static models of the steady state. The \textbf{MPC} (tactical planner) optimizes the transient response, tracks the reference, handles the constraints and coordinates multiple inputs. It sends the set-points to the \textbf{low-level controllers} (regulators), which are fast, single-loop controllers (e.g.\ PIDs) that act directly on the actuators at a high sampling rate.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.4\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C19_8.png}
+    \captionof{figure}{MPC in a real control hierarchy}
+\end{minipage}

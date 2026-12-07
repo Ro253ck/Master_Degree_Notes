@@ -1,0 +1,336 @@
+\section{Vehicle Models}
+
+In the previous section we introduced the quantities and the forces that describe a vehicle. Now we combine them into \textbf{vehicle models}: sets of equations that predict how the vehicle moves given the commands. We go from the simplest model (a point mass) to the single-track models used in planning and control. Then we see how to integrate the models numerically, how to linearize them, and when to use higher-fidelity multi-body models.
+
+\subsection{Model states and inputs}
+A \textbf{state-space model} is a mathematical framework that represents a dynamic system with a set of first-order ordinary differential equations (ODE):
+\[
+\dot x(t) = f\big(x(t), u(t)\big)
+\]
+In this model:
+\begin{compactitemize}
+    \item the \textbf{states} $x$ are the variables that describe the current condition or configuration of the system, and they evolve over time. In a vehicle they typically are the position coordinates, the velocity components, the acceleration, the heading angle, the yaw rate and other dynamic variables;
+    \item the \textbf{inputs} $u$ are the external variables, forces or commands applied to the system to control or influence its behaviour. For a vehicle they can be the classical commands (steering, throttle, brake) or directly the accelerations.
+\end{compactitemize}
+
+\subsection{Point-mass model}
+\noindent\begin{minipage}[c]{0.6\textwidth}
+In the \textbf{point-mass model} the vehicle is represented as a single mass located at its centre of gravity. Rotational and body dynamics are not considered: the vehicle has a position and a heading, but no size and no inertia.
+
+With the positions $x$ and $y$, the heading $\theta$, the speed $v$ and the longitudinal and lateral accelerations $a_x$ and $a_y$ as states, the equations of motion are:
+\[
+\begin{bmatrix} \dot x \\ \dot y \\ \dot\theta \\ \dot v \\ \dot a_x \\ \dot a_y \end{bmatrix}
+=
+\begin{bmatrix} v \cos\theta \\ v \sin\theta \\ \dfrac{a_y}{v} \\ a_x \\ u_x \\ u_y \end{bmatrix}
+\]
+\end{minipage}\hfill
+\begin{minipage}[c]{0.36\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C15_1.png}
+    \captionof{figure}{Point-mass model (the figure calls the heading $\varphi$)}
+\end{minipage}
+
+\medskip
+where $v$ is the speed (the magnitude of the velocity) and the inputs $u_x, u_y$ are the rates of change of $a_x$ and $a_y$, i.e.\ the \textbf{jerk}. The heading changes because of the lateral acceleration: on a curve of radius $R$ we have $a_y = v^2/R$ and $\dot\theta = v/R$, hence $\dot\theta = a_y / v$.
+
+\subsubsection{GG diagram}
+The \textbf{GG diagram} represents the limits of the longitudinal and lateral accelerations of a vehicle on a 2D plot, with the lateral acceleration $a_y$ on the horizontal axis and the longitudinal acceleration $a_x$ on the vertical axis (in units of $g$, hence the name). The boundary is typically an \textbf{ellipse or a circle}, and it shows the maximum combinations of accelerations that the vehicle can achieve because of tire friction and other factors. It is a key tool to understand the handling limits of a vehicle in braking, cornering and acceleration.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{images/C15_2.png}
+    \caption{GG diagram: pure acceleration, braking and cornering lie on the axes, while combined manoeuvres (e.g.\ trail braking into a corner) fill the quadrants}
+\end{figure}
+
+The shape follows from the limited grip of the tires seen in the previous section: the total acceleration cannot exceed the friction limit, so a car that is braking at its maximum cannot also turn at its maximum.
+
+The \textbf{GG-V diagram} extends the GG diagram by adding the \textbf{vehicle speed} as a third dimension. The result is a 3D surface that shows how the available acceleration envelope (longitudinal and lateral) changes with speed. For example, aerodynamic downforce increases the grip at high speed, while the engine limits the longitudinal acceleration.
+
+\subsection{Single-track model}
+The \textbf{single-track model}, also known as the \textbf{bicycle model}, simplifies the vehicle by turning the four wheels into two. The left and right wheels of each axle are ``lumped'' together into a single central wheel. This simplification keeps the essential behaviour of the vehicle while reducing the complexity, which makes the model useful to analyze handling, stability and control.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/C15_3.png}
+    \caption{From left to right: four-wheel model, single-track model and point-mass model}
+\end{figure}
+
+\subsubsection{Kinematic single-track model}
+The \textbf{kinematic single-track model} (K-ST), or kinematic bicycle model, describes the motion of the vehicle from its \textbf{geometric and kinematic properties}, without modeling the forces. It is often used for low-speed manoeuvres, path planning and control applications where precise tire forces are less critical. Its assumptions are:
+\begin{compactitemize}
+    \item \textbf{no longitudinal or lateral dynamics}: the model only uses kinematic relationships, so it assumes that the tires have \textbf{no slip};
+    \item \textbf{constant speed or simplified acceleration}: the speed is often constant, or the acceleration is applied directly without dynamic effects.
+\end{compactitemize}
+
+The states are the position $x, y$, the heading $\theta$ and the speed $v$. The inputs are the steering angle $\delta$ and the longitudinal acceleration $a_x$:
+\[
+\begin{bmatrix} \dot x \\ \dot y \\ \dot\theta \\ \dot v \end{bmatrix}
+=
+\begin{bmatrix} v \cos\theta \\ v \sin\theta \\ \dfrac{v}{l_{wb}} \tan\delta \\ a_x \end{bmatrix}
+\]
+where $l_{wb}$ is the wheelbase. The yaw rate comes from geometry only: without slip, the two wheels must roll along circles with the same centre, and the radius of the rear wheel's circle is $R = l_{wb} / \tan\delta$. Hence $\dot\theta = v/R = v\tan\delta / l_{wb}$.
+
+\subsubsection{Nonlinear single-track model}
+In the (dynamic) single-track model, both in its linear and nonlinear form, the states are the position $x$ and $y$, the heading $\theta$, the velocities $v_x$ and $v_y$ in the vehicle frame and the yaw rate $r$. The inputs are the steering angle $\delta$ and the longitudinal acceleration $a_x$. The equations of motion are:
+\[
+\begin{bmatrix} \dot x \\ \dot y \\ \dot\theta \\ \dot v_x \\ \dot v_y \\ \dot r \end{bmatrix}
+=
+\begin{bmatrix}
+v_x \cos\theta - v_y \sin\theta \\
+v_x \sin\theta + v_y \cos\theta \\
+r \\
+\frac{1}{m}\left(F_x - F_{y,f}\sin\delta + m\, v_y\, r\right) \\
+\frac{1}{m}\left(F_{y,r} + F_{y,f}\cos\delta - m\, v_x\, r\right) \\
+\frac{1}{I_z}\left(F_{y,f}\, l_f \cos\delta - F_{y,r}\, l_r\right)
+\end{bmatrix}
+\]
+where $F_x$ is the total longitudinal force (engine, brake, aerodynamics, rolling resistance), $F_{y,f}$ and $F_{y,r}$ are the lateral tire forces at the front and rear axle, $l_f$ and $l_r$ the distances of the axles from the CoG, $m$ the mass and $I_z$ the yaw inertia.
+
+The first two rows rotate the velocity from the vehicle frame into the world frame. The terms $m\,v_y\,r$ and $-m\,v_x\,r$ appear because $v_x$ and $v_y$ are expressed in a \textbf{rotating frame}. The last row is the balance of moments around the CoG: the front force acts at distance $l_f$ in front of the CoG and the rear force at distance $l_r$ behind it.
+
+\subsubsection{Linear single-track model}
+The \textbf{linear single-track model} (LST) is a simplified version of the nonlinear model, \textbf{linearized} around a steady-state operating point, usually at low speeds or small steering angles. It still describes the vehicle in terms of lateral and longitudinal forces, tire characteristics and geometry. Its assumptions are:
+\begin{compactitemize}
+    \item \textbf{small angles}: the steering and yaw angles are small, so the trigonometric functions can be approximated linearly (e.g.\ $\sin\delta \approx \delta$);
+    \item \textbf{linear tire forces}: the tire forces are linear in the slip angles;
+    \item \textbf{low slip}: there is no significant slip at the tires, so the vehicle stays within the friction limits.
+\end{compactitemize}
+
+The tires are described with the \textbf{cornering stiffness} model of the previous section, valid for small slip angles:
+\[
+F_y = C_y\, \alpha, \qquad C_y = B\, C\, D
+\]
+and the slip angles are also linearized (the $\arctan$ disappears):
+\[
+\alpha_f = \delta - \frac{v_y + l_f\, r}{v_x}, \qquad
+\alpha_r = -\,\frac{v_y - l_r\, r}{v_x}
+\]
+
+\subsubsection{Dynamic single-track model}
+The \textbf{dynamic single-track model} extends the linear one with \textbf{nonlinear tire characteristics}, and usually further vehicle dynamics. It is more accurate, especially at higher speeds and larger steering angles. Its assumptions are:
+\begin{compactitemize}
+    \item the tire forces are modeled with nonlinear functions such as the Pacejka Magic Formula;
+    \item the lateral force at each axle depends on both the slip angle and the longitudinal velocity;
+    \item the small slip angle assumption is usually relaxed, so the model is valid at higher speeds;
+    \item roll and pitch are usually neglected, and the vehicle body is assumed rigid;
+    \item tire deformation and suspension dynamics are not considered (perfectly rigid suspension).
+\end{compactitemize}
+
+The tire forces are computed with the Magic Formula, scaled by the normal load $F_N$ on the tire:
+\[
+F_y(\alpha) = F_N\, D \sin\!\Big(C \arctan\big(B\alpha - E\,(B\alpha - \arctan(B\alpha))\big)\Big)
+\]
+\[
+F_x(\kappa) = F_N\, D \sin\!\Big(C \arctan\big(B\kappa - E\,(B\kappa - \arctan(B\kappa))\big)\Big)
+\]
+where $\alpha$ is the slip angle, $\kappa$ is the longitudinal slip ratio (called $\lambda$ in the previous section), and $B, C, D, E$ are tire-specific parameters, in general different for the two formulas.
+
+\begin{infobox}[Velocity singularity]
+The slip angles of the dynamic model contain a division by the longitudinal velocity:
+\[
+\alpha_f = \delta - \arctan\!\left(\frac{v_y + l_f\, r}{v_x}\right), \qquad
+\alpha_r = -\arctan\!\left(\frac{v_y - l_r\, r}{v_x}\right)
+\]
+As $v_x \to 0$, the ratio $(v_y \pm l\,r)/v_x$ grows unbounded, so $\alpha$ becomes inaccurate or undefined. This breaks the tire force computation and makes the whole model unstable at low speeds. Two common solutions are:
+\begin{compactitemize}
+    \item limiting the minimum speed used in the model;
+    \item \textbf{blending} the dynamic model with a \textbf{kinetodynamic} model, which does not use slip angles and is stable at low speeds.
+\end{compactitemize}
+\end{infobox}
+
+\subsection{Kinetodynamic model}
+The \textbf{kinetodynamic model} captures both kinematic and dynamic behaviour \textbf{without using slip angles}, so it is well suited for low speeds. It uses the same states as the dynamic single-track model ($x, y, \theta, v_x, v_y, r$), so that the two models can be combined, and the inputs are again $\delta$ and $a_x$:
+\[
+\begin{aligned}
+\dot x &= v_x \cos\theta - v_y \sin\theta\\
+\dot y &= v_x \sin\theta + v_y \cos\theta\\
+\dot\theta &= r\\
+\dot v_x &= a_x + r\, v_y\\
+\dot v_y &= r\, v_x\\
+\dot r &= \frac{v_x \tan\delta}{L}
+\end{aligned}
+\]
+where $L = l_{wb}$ is the wheelbase. These equations contain some heuristic/geometric assumptions that are not completely correct. For example, the right-hand side of the last equation is the kinematic yaw rate of the K-ST model, which is measured in 1/s, while $\dot r$ is a yaw acceleration (1/s$^2$).
+
+A version that is always correct uses the classical assumptions of a kinematic model, written in the states of the dynamic model:
+\[
+\begin{aligned}
+\dot x &= v_x \cos\theta - v_y \sin\theta\\
+\dot y &= v_x \sin\theta + v_y \cos\theta\\
+\dot\theta &= \frac{v_x}{l_{wb}} \tan\delta\\
+\dot v_x &= a_x + r\, v_y\\
+\dot v_y &= 0\\
+\dot r &= 0
+\end{aligned}
+\]
+Here the heading follows the kinematic bicycle model, while $v_y$ and $r$ are simply kept constant.
+
+\subsubsection{Blending two models}
+A common way to handle both low and high speeds is to \textbf{blend} the two models depending on the longitudinal velocity. We define the \textbf{blending factor}:
+\[
+\lambda = 0.5 + 0.5 \tanh\!\left(v_x - v_x^{blend}\right)
+\]
+which goes smoothly from 0 (kinematic model) at low speed to 1 (dynamic model) at high speed, and is $0.5$ at $v_x = v_x^{blend}$. This $\lambda$ has nothing to do with the slip ratio.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}
+    \begin{axis}[
+        width=0.6\textwidth, height=4cm,
+        axis lines=left, grid=major,
+        xlabel={$v_x$ [m/s]}, ylabel={$\lambda$},
+        xmin=0, xmax=8, ymin=0, ymax=1.1,
+        xtick={0,1,2,3,4,5,6,7,8}, ytick={0,0.5,1},
+        samples=100]
+        \addplot[blue, thick, domain=0:8] {0.5 + 0.5*tanh(x - 3)};
+        \draw[dashed] (axis cs:3,0) -- (axis cs:3,1.1);
+        \node[font=\small, anchor=south west] at (axis cs:3,0.05) {$v_x^{blend}$};
+        \node[font=\small] at (axis cs:1,0.85) {kinematic};
+        \node[font=\small] at (axis cs:6.5,0.75) {dynamic};
+    \end{axis}
+    \end{tikzpicture}
+    \caption{Blending factor with $v_x^{blend} = 3$ m/s}
+\end{figure}
+
+Then the state derivatives of the two models are blended, for each state variable:
+\[
+\dot x = \lambda\, f_{dyn}(x, u) + (1 - \lambda)\, f_{kin}(x, u)
+\]
+i.e.\ $\dot x = \lambda\,\dot x_{dyn} + (1-\lambda)\,\dot x_{kin}$, $\dot y = \lambda\,\dot y_{dyn} + (1-\lambda)\,\dot y_{kin}$, and in the same way for $\dot\theta$, $\dot v_x$, $\dot v_y$ and $\dot r$. The $\tanh$ function gives a smooth, continuous transition as $v_x$ changes. This avoids discontinuities and non-physical behaviour at low speeds, where the dynamic model would be ill-defined.
+
+\subsection{Frenet frame}
+The \textbf{Frenet frame}, also known as \textbf{curvilinear coordinates}, is a coordinate system commonly used in vehicle dynamics and control, especially for path following. It describes the position and the motion of the vehicle \textbf{relative to a reference path}, with two orthogonal axes:
+\begin{compactitemize}
+    \item the \textbf{tangential direction} $s$, along the reference path. It is the distance travelled along the path from its starting point;
+    \item the \textbf{normal direction} $d$, perpendicular to the path. It is the lateral offset of the vehicle from the path.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/C15_4.png}
+    \caption{The same road in Cartesian coordinates (left) and in Frenet coordinates (right): $s$ along the centreline and $d$ across it}
+\end{figure}
+
+In this frame the position of the vehicle is described by only two quantities, $s$ and $d$. This simplifies planning and control, which become two simpler problems. The Frenet frame is used for:
+\begin{compactitemize}
+    \item \textbf{path following}: it is easy to compute the position of the vehicle relative to the path and the steering needed to follow it;
+    \item \textbf{trajectory generation and optimization}: the lateral and longitudinal motions are \textbf{decoupled}, which makes planning more efficient;
+    \item \textbf{control formulation}: control laws can directly minimize the lateral error $d$ and keep a smooth motion along the path.
+\end{compactitemize}
+
+\subsubsection{Dynamic single-track model in the Frenet frame}
+The dynamic single-track model can be rewritten in the Frenet frame. The states become $s, n, \mu, v_x, v_y, r$, where $n$ is the lateral deviation from the path (the $d$ above) and $\mu$ is the \textbf{heading error}, i.e.\ the difference between the heading of the vehicle and that of the path. With $\kappa$ the \textbf{curvature} of the path:
+\[
+\begin{bmatrix} \dot s \\ \dot n \\ \dot\mu \\ \dot v_x \\ \dot v_y \\ \dot r \end{bmatrix}
+=
+\begin{bmatrix}
+\dfrac{v_x \cos\mu - v_y \sin\mu}{1 - n\,\kappa} \\[2mm]
+v_x \sin\mu + v_y \cos\mu \\[1mm]
+r - \kappa\, \dfrac{v_x \cos\mu - v_y \sin\mu}{1 - n\,\kappa} \\[2mm]
+\frac{1}{m}\left(F_x - F_{y,f}\sin\delta + m\, v_y\, r\right) \\
+\frac{1}{m}\left(F_{y,r} + F_{y,f}\cos\delta - m\, v_x\, r\right) \\
+\frac{1}{I_z}\left(F_{y,f}\, l_f \cos\delta - F_{y,r}\, l_r\right)
+\end{bmatrix}
+\]
+The last three rows are the same as in the Cartesian model, because they are written in the vehicle frame. Only the pose changes:
+\begin{compactitemize}
+    \item $\dot s$ is the velocity component along the path, divided by $1 - n\kappa$. When the vehicle is on the inner side of a curve ($n\kappa > 0$) the path is ``shorter'' there, so $s$ advances faster;
+    \item $\dot n$ is the velocity component perpendicular to the path;
+    \item $\dot\mu$ is the yaw rate of the vehicle minus the rate at which the path itself turns, $\kappa\,\dot s$.
+\end{compactitemize}
+Note that here $\kappa$ is the curvature of the path, not the slip ratio.
+
+\subsection{Model integration}
+\subsubsection{Discretization}
+\textbf{Discretization} converts a continuous-time model, written with differential equations, into a discrete-time model. The continuous system is sampled at fixed time intervals, and the result is a set of equations that approximate the continuous dynamics over small time steps. It is essential for numerical simulation and for control, since computers work at discrete intervals. The general continuous-time model
+\[
+\dot x(t) = f\big(x(t), u(t)\big)
+\]
+can be discretized as:
+\[
+x_{k+1} = x_k + \Delta t\, f(x_k, u_k)
+\]
+where $\Delta t$ is the time step.
+
+\subsubsection{Euler method}
+The \textbf{Euler method} is the simplest numerical integration technique, and it is exactly the formula above. It estimates the next state from the current state and the derivative at the current time step:
+\[
+x_{k+1} = x_k + \Delta t\, f(x_k, u_k)
+\]
+It is easy to implement, but its accuracy is limited, especially for large time steps: it assumes that the derivative stays constant for the whole step. Its global error is proportional to $\Delta t$ (first-order method).
+
+\subsubsection{Runge--Kutta 4th order method}
+The \textbf{Runge--Kutta 4th order} method (RK4) is more accurate. It computes four estimates of the derivative within the step:
+\[
+\begin{aligned}
+k_1 &= f(x_k, u_k)\\
+k_2 &= f\!\left(x_k + \frac{\Delta t}{2} k_1,\ u_k\right)\\
+k_3 &= f\!\left(x_k + \frac{\Delta t}{2} k_2,\ u_k\right)\\
+k_4 &= f\!\left(x_k + \Delta t\, k_3,\ u_k\right)
+\end{aligned}
+\]
+and the next state is a weighted average of them:
+\[
+x_{k+1} = x_k + \frac{\Delta t}{6}\left(k_1 + 2k_2 + 2k_3 + k_4\right)
+\]
+$k_1$ is the slope at the beginning of the step, $k_2$ and $k_3$ are two estimates at the middle, and $k_4$ is the slope at the end. The global error is proportional to $\Delta t^4$, at the cost of four evaluations of $f$ per step instead of one.
+
+\subsection{Linearization}
+\textbf{Linearizing} a nonlinear model means approximating its dynamics around a specific \textbf{operating point}, usually with a Taylor series expansion. The linear model is easier to analyze and to use for control design. In vehicle dynamics the operating point is often a steady state, such as a given speed and cornering condition with small slip angles and tire forces. The linear model is valid only in a neighbourhood of that point.
+
+For example, an extreme linearization of the single-track model, valid for heading $\to 0$ and slip angles $\to 0$, uses the linear tire model ($F_{y,f} = 2C_f\alpha_f$, $F_{y,r} = 2C_r\alpha_r$, where the factor 2 accounts for the two tires of each axle):
+\[
+\begin{aligned}
+\dot x &= v_x \cos\theta - v_y \sin\theta \approx v_x\\
+\dot y &= v_x \sin\theta + v_y \cos\theta \approx v_y\\
+\dot\theta &= r\\
+\dot v_x &= a_x + r\, v_y\\
+\dot v_y &= \frac{2C_f}{m}\left(\delta - \frac{v_y + l_f\, r}{v_x}\right) + \frac{2C_r}{m}\left(-\frac{v_y - l_r\, r}{v_x}\right) - r\, v_x\\
+\dot r &= \frac{2 l_f C_f}{I_z}\left(\delta - \frac{v_y + l_f\, r}{v_x}\right) + \frac{2 l_r C_r}{I_z}\left(\frac{v_y - l_r\, r}{v_x}\right)
+\end{aligned}
+\]
+These equations are useful for control design with linear techniques, such as linear state feedback or the linear quadratic regulator (LQR), in limited and simple scenarios.
+
+\subsubsection{Linearization with the Jacobian}
+In general a nonlinear system is linearized with the \textbf{Jacobian} matrices, which give a first-order approximation around the operating point $(x_0, u_0)$. They describe how small changes in the states and in the inputs affect the dynamics:
+\[
+A = \left.\frac{\partial f}{\partial x}\right|_{x_0, u_0}, \qquad
+B = \left.\frac{\partial f}{\partial u}\right|_{x_0, u_0}
+\]
+where $A$ is the \textbf{state Jacobian} and $B$ the \textbf{input Jacobian}. The dynamics are then approximated as:
+\[
+\dot x = f(x, u) \approx A\, x + B\, u
+\]
+More precisely, the first-order Taylor expansion is
+\[
+\dot x \approx f(x_0, u_0) + A\,(x - x_0) + B\,(u - u_0)
+\]
+which reduces to $A x + B u$ when it is written in terms of the deviations from the operating point, or when the operating point is an equilibrium at the origin. This local approximation is valid only for small deviations from $(x_0, u_0)$, and it is crucial for linear control design and for optimization methods such as MPC and QP. It is the same first-order idea as the Gauss--Newton linearization of the residuals in the Least Squares section.
+
+\subsubsection{Discretization after linearization}
+Once the system is linearized, it can be discretized with Euler or Runge--Kutta. For example, with Euler:
+\[
+x_{k+1} = x_k + \Delta t\,\left(A\, x_k + B\, u_k\right)
+\]
+i.e.\ $x_{k+1} = A_d\, x_k + B_d\, u_k$ with $A_d = I + \Delta t\, A$ and $B_d = \Delta t\, B$. Here $A$ and $B$ are the Jacobians evaluated at the current state $x_k$ and input $u_k$. This discrete linear model is suitable for optimization problems such as \textbf{Quadratic Programming} (QP), which is commonly used in \textbf{Model Predictive Control} (MPC).
+
+\subsection{Multi-body models}
+\textbf{Multi-body models} have a higher fidelity than the simpler vehicle models. They capture complex dynamics such as suspensions, roll, pitch and the interactions of the wheels, and they are used for detailed performance analysis, stability studies and the simulation of autonomous vehicles.
+
+A \textbf{simplified multi-body model} can be written in state-space form, including suspension, roll, pitch and wheel dynamics, with the forces computed at each wheel. \textbf{Complex multi-body models} are built with tools such as MATLAB Simulink or dedicated environments (CarSim, Dymola), which simulate the detailed interactions between the vehicle components (e.g.\ tire deformation, suspension forces). They are used for precise simulation and development.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{images/C15_5.png}
+    \caption{Example of a complex multi-body vehicle model built from connected components}
+\end{figure}
+
+\subsection{Which model should we use?}
+The choice of the model depends on the application:
+\begin{compactitemize}
+    \item for \textbf{high-fidelity simulations}, a detailed model, e.g.\ a multi-body model, gives accurate dynamics;
+    \item for \textbf{planning and control}, simpler models such as the single-track model are often sufficient and computationally efficient;
+    \item the model can be simplified further depending on the region of the tire model that is used (linear or nonlinear), reducing the complexity when the extra accuracy is not needed in the final application.
+\end{compactitemize}
+
+{\footnotesize\noindent\textbf{References:} CommonRoad Vehicle Models (TUM); M.~Guiggiani, \emph{The Science of Vehicle Dynamics}; R.~Rajamani, \emph{Vehicle Dynamics and Control}; H.~Pacejka, \emph{Tire and Vehicle Dynamics}; J.~Kong, M.~Pfeiffer, G.~Schildbach and F.~Borrelli, \emph{Kinematic and dynamic vehicle models for autonomous driving control design}, IEEE IV 2015.\par}

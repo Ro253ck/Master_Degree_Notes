@@ -1,0 +1,248 @@
+\section{Motion Control: Pure Pursuit, Stanley and Low-level Control}
+
+The PID of the previous section can control the speed, but following a path also requires computing the \textbf{steering angle}. In this section we see two classic geometric path-tracking controllers, \textbf{Pure Pursuit} and \textbf{Stanley}, and then the \textbf{low-level controllers} (ABS, traction control, ESP and torque vectoring) that keep the vehicle stable at the limit of grip.
+
+\subsection{Pure Pursuit}
+\textbf{Pure Pursuit} is a geometric path-tracking method. It takes a target point on the path ahead of the vehicle, the \textbf{lookahead point}, and computes the steering angle needed to reach it. The goal is to reduce the distance between the current position of the vehicle and the path. As the vehicle moves, the lookahead point moves forward along the path, so the vehicle keeps ``chasing'' it.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/C17_1.png}
+    \caption{Pure Pursuit: the vehicle steers towards a lookahead point on the waypoints}
+\end{figure}
+
+The steering angle is:
+\[
+\boxed{\delta = \arctan\!\left(\frac{2L \sin\alpha}{L_d}\right)}
+\]
+where:
+\begin{compactitemize}
+    \item $L$ is the wheelbase of the vehicle;
+    \item $\alpha$ is the angle between the current heading of the vehicle and the line to the lookahead point;
+    \item $L_d$ is the \textbf{lookahead distance}, i.e.\ the distance from the vehicle to the target point on the path.
+\end{compactitemize}
+
+\subsubsection{Geometric derivation}
+\noindent\begin{minipage}[c]{0.62\textwidth}
+The formula comes from a simple geometric property: the vehicle reaches the lookahead point by moving along a circular arc that passes through the rear axle and the lookahead point. The two radii $R$ and the chord $L_d$ form an isosceles triangle, whose angle at the centre is $2\alpha$. By the law of sines:
+\[
+\frac{L_d}{\sin 2\alpha} = \frac{R}{\sin\!\left(\frac{\pi}{2} - \alpha\right)}
+\;\Longrightarrow\;
+\frac{L_d}{2\sin\alpha\cos\alpha} = \frac{R}{\cos\alpha}
+\]
+so the curvature of the arc is:
+\[
+\kappa = \frac{1}{R} = \frac{2\sin\alpha}{L_d}
+\]
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C17_3.png}
+    \captionof{figure}{Pure Pursuit with the bicycle geometry}
+\end{minipage}
+
+\medskip
+With the kinematic bicycle model, a vehicle with wheelbase $L$ follows a circle of radius $R$ when $\tan\delta = L/R$. Hence:
+\[
+\delta = \arctan(L\,\kappa) = \arctan\!\left(\frac{2L\sin\alpha}{L_d}\right)
+\]
+In the formula, $\sin\alpha$ encodes the lateral distance of the target point, and $L_d$ normalizes it.
+
+\subsubsection{Proportional control perspective}
+\noindent\begin{minipage}[c]{0.62\textwidth}
+Pure Pursuit can be interpreted as a \textbf{proportional controller on the lateral error}. If $e$ is the lateral distance between the vehicle heading and the lookahead point, then $\sin\alpha = e / L_d$, and:
+\[
+\kappa = \frac{2}{L_d^2}\, e
+\]
+\begin{compactitemize}
+    \item If the vehicle drifts away from the path, $\sin\alpha$ (i.e.\ $e$) increases, which gives a larger steering angle.
+    \item $L_d$ acts as the gain: a smaller $L_d$ increases the correction (more responsive), while a larger $L_d$ smooths the response.
+\end{compactitemize}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C17_4.png}
+    \captionof{figure}{Lateral error $e$ with respect to the lookahead point}
+\end{minipage}
+
+\medskip
+So Pure Pursuit steers in proportion to the distance from the target path, which is a simple but effective tracking mechanism.
+
+\subsubsection{Lookahead distance}
+The lookahead distance $L_d$ is crucial for the performance of Pure Pursuit:
+\begin{compactitemize}
+    \item \textbf{too short}: the vehicle reacts aggressively to small deviations, and the path becomes oscillatory and potentially unstable;
+    \item \textbf{too long}: the response is smoother, but the vehicle may cut corners and not follow sharp turns closely.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/C17_2.png}
+    \caption{Effect of a small (top) and a large (bottom) lookahead distance}
+\end{figure}
+
+In dynamic environments it is better to adapt the lookahead distance to the speed or to the curvature of the path:
+\begin{compactitemize}
+    \item \textbf{speed-based lookahead}, with $k_v$ a tuning factor and $v$ the vehicle speed:
+    \[
+    L_d = k_v\, v
+    \]
+    \item \textbf{curvature-based lookahead}, which decreases $L_d$ for tight turns and increases it for gentle curves, with $k_c$ a constant and $\kappa$ the path curvature:
+    \[
+    L_d = \frac{k_c}{|\kappa|}
+    \]
+\end{compactitemize}
+These terms can be combined, with gains that depend on curvature and speed:
+\[
+\boxed{L_d = L_{d0} + k_v\, v + \frac{k_c}{|\kappa|}}
+\]
+where $L_{d0}$ is a constant base distance that guarantees a minimum lookahead, $k_v$ scales $L_d$ with the speed, and $k_c$ increases $L_d$ for gentle curves and decreases it for sharp ones. This way the algorithm stays stable at high speed and accurate in tight turns. On a straight road $\kappa \to 0$ and the curvature term grows without bound, so in practice $L_d$ is saturated to a maximum value.
+
+\subsubsection{Implementation}
+\textbf{1. Position difference.} First we compute the difference between the position of the vehicle and the target waypoint. Pure Pursuit steers around the \textbf{rear axle}, so if the vehicle position refers to the CoG, we first move it to the rear axle:
+\[
+x_{rear} = x_{CoG} - l_r \cos\theta, \qquad y_{rear} = y_{CoG} - l_r \sin\theta
+\]
+\[
+\Delta x = x_{lookahead} - x_{rear}, \qquad \Delta y = y_{lookahead} - y_{rear}
+\]
+
+\textbf{2. Alpha angle.} $\alpha$ is the angle between the vector from the rear axle to the lookahead point and the heading of the vehicle:
+\[
+\alpha = \operatorname{atan2}(\Delta y, \Delta x) - \theta
+\]
+where $\operatorname{atan2}(\Delta y, \Delta x)$ is the angle of the vector $(\Delta x, \Delta y)$ with respect to the global $x$ axis. Unlike $\arctan(\Delta y/\Delta x)$, it gives the correct quadrant. The difference should be wrapped to $[-\pi, \pi]$. Then, to keep the steering angle in a practical range, $\alpha$ is limited to $[-\pi/2, \pi/2]$:
+\[
+\alpha = \max\!\left(-\frac{\pi}{2},\ \min\!\left(\alpha, \frac{\pi}{2}\right)\right)
+\]
+
+\textbf{3. Steering angle.} Finally:
+\[
+\delta = \arctan\!\left(\frac{2\, L\, \sin\alpha}{L_d}\right)
+\]
+
+\subsection{Cross-track error and lateral error}
+The \textbf{cross-track error} and the \textbf{lateral error} both measure how far the vehicle is from the desired path. They are similar but differ in:
+\begin{compactitemize}
+    \item \textbf{reference frame}: relative to the path vs relative to the Frenet frame;
+    \item \textbf{definition}: shortest perpendicular distance vs lateral coordinate in the Frenet frame;
+    \item \textbf{applications}: geometric controllers vs optimization-based controllers.
+\end{compactitemize}
+
+The \textbf{cross-track error} (CTE) is the shortest perpendicular distance between the control point of the vehicle (e.g.\ the front axle) and the reference path, computed with respect to the orientation of the path:
+\[
+\mathrm{CTE} = (x - x_{ref}) \sin\theta_{ref} - (y - y_{ref}) \cos\theta_{ref}
+\]
+where $(x, y)$ is the position of the vehicle, $(x_{ref}, y_{ref})$ the nearest point on the path and $\theta_{ref}$ the orientation of the path at that point. It is the projection of the position error on the normal of the path, and it is used in geometric path-following controllers such as the Stanley controller.
+
+The \textbf{lateral error} is the lateral distance between the control point and the trajectory in the \textbf{Frenet frame}, i.e.\ the coordinate $d$:
+\[
+\text{lateral error} = d
+\]
+It is not necessarily the shortest perpendicular distance, and it is used in optimization-based controllers such as Model Predictive Control (MPC).
+
+\subsection{Stanley controller}
+The \textbf{Stanley controller} is another geometric path-tracking method, named after the autonomous vehicle that won the DARPA Grand Challenge in 2005. It uses both the \textbf{cross-track error} and the \textbf{heading error} to compute the steering angle, and its goal is to minimize both at the same time, for a smooth and stable tracking:
+\[
+\boxed{\delta = \theta_e + \arctan\!\left(\frac{k\, \mathrm{CTE}}{v}\right)}
+\]
+where:
+\begin{compactitemize}
+    \item $\mathrm{CTE}$ is the cross-track error, the shortest perpendicular distance between the vehicle and the path;
+    \item $\theta_e$ is the \textbf{heading error}, the difference between the heading of the vehicle and the direction of the path at the current position;
+    \item $k$ is a gain that sets the sensitivity to the CTE;
+    \item $v$ is the vehicle speed.
+\end{compactitemize}
+Unlike Pure Pursuit, Stanley steers around the \textbf{front axle}: if the vehicle position refers to the CoG, it must first be moved to the front axle.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[height=3.5cm]{images/C17_5.png}
+        \caption{Errors at the front axle}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \centering
+        \includegraphics[height=3.5cm]{images/C17_6.png}
+        \caption{Large cross-track error}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \centering
+        \includegraphics[height=3.5cm]{images/C17_7.png}
+        \caption{Heading error}
+    \end{subfigure}
+    \caption{Stanley controller: cross-track error $e$, heading error $\psi$ and steering angle $\delta$}
+\end{figure}
+
+The two terms have different roles. The \textbf{heading error} term aligns the wheels with the direction of the path. The \textbf{CTE} term brings the vehicle back onto the path, by steering towards it. The $\arctan$ limits this term to $\pm 90^\circ$ when the vehicle is far from the path. Dividing by $v$ makes the correction gentler at high speed. At very low speed, however, the term $k\,\mathrm{CTE}/v$ becomes very large, so in practice a small constant is added to the denominator ($k_s + v$).
+
+\begin{compactitemize}
+    \item \textbf{Advantages}: smooth and stable tracking, especially in non-aggressive manoeuvres; less sensitive to small deviations from the path.
+    \item \textbf{Disadvantages}: it can struggle with sharp turns, especially at high speed; it is less responsive to path changes than more aggressive methods like Pure Pursuit, but it can be too aggressive in correcting the heading error; its tuning can be more sensitive to the vehicle speed.
+\end{compactitemize}
+
+\subsection{Stanley vs Pure Pursuit}
+\begin{compactitemize}
+    \item \textbf{Pure Pursuit} uses a lookahead distance and the geometric relation between the vehicle and the target point. It is suitable for paths with gradual turns, and it can be more responsive.
+    \item \textbf{Stanley} combines heading and cross-track errors, for a smoother and more stable tracking, especially at high speed. It does not behave well on sharp curves, as noted in its disadvantages.
+\end{compactitemize}
+The choice depends on the operating environment and on the performance goals: Pure Pursuit is typically more responsive, while Stanley is smoother, especially at high speed.
+
+
+\subsection{Low-level vehicle control}
+Several low-level control systems improve safety, stability and handling. They react to specific conditions such as wheel slip, braking intensity and vehicle orientation:
+\begin{compactitemize}
+    \item \textbf{Anti-lock Braking System (ABS)}: it prevents the wheels from locking during heavy braking by modulating the brake pressure, so the driver can still steer during an emergency braking;
+    \item \textbf{Traction Control System (TCS)}: it reduces the wheel slip during acceleration, especially on low-grip surfaces, by limiting the engine power and/or braking single wheels;
+    \item \textbf{Electronic Stability Program (ESP)}: it prevents the loss of control in corners by braking single wheels, to counteract understeer or oversteer;
+    \item \textbf{Torque Vectoring}: it actively distributes the torque among the wheels, to improve cornering performance and keep grip and stability in sharp turns or on changing road conditions.
+\end{compactitemize}
+All of them can be implemented with a PID controller, each with a different controlled variable.
+
+\subsubsection{ABS}
+The objective of the ABS is to keep the \textbf{wheel slip ratio} $\lambda$ within an optimal range during braking. This maximizes friction without locking the wheels, so the vehicle keeps traction and the driver can steer. The controlled variable is:
+\[
+\lambda = \frac{v_{wheel} - v_{vehicle}}{v_{vehicle}}
+\]
+where $v_{wheel}$ is the linear speed of the wheel and $v_{vehicle}$ the speed of the vehicle. The error is the difference between the desired and the actual slip:
+\[
+e(t) = \lambda_{desired} - \lambda_{actual}
+\]
+and the PID computes the \textbf{brake pressure}:
+\[
+P = K_p\, e(t) + K_i \int_0^t e(\tau)\, d\tau + K_d\, \frac{d e(t)}{dt}
+\]
+$K_p$ adjusts the pressure according to the current slip error, $K_i$ accounts for the accumulated error to avoid drift, and $K_d$ reacts to the rate of change of the slip error to stabilize the control.
+
+The optimal slip is the one at the \textbf{peak of the longitudinal tire force} seen in the vehicle dynamics section: beyond the peak the force decreases, and at a locked wheel the tire also loses its lateral force, so the car cannot be steered.
+
+\begin{infobox}[Sign of the slip]
+This definition of $\lambda$ has the opposite sign of the one used in the vehicle dynamics section, $\lambda = (v_x - R\omega)/v_x$: here the slip is negative when braking. The signs of the gains (or of the error) must be chosen so that \emph{more slip gives less brake pressure}, otherwise the controller would lock the wheel instead of releasing it.
+\end{infobox}
+
+\subsubsection{Traction control}
+\textbf{Traction control} prevents the wheels from slipping during acceleration, by controlling the engine torque or the brake pressure. Its objective is again to keep the slip ratio $\lambda$ (same definition as above, positive in traction) in the range that gives the maximum traction and stability. The error is:
+\[
+e(t) = \lambda_{desired} - \lambda_{actual}
+\]
+and the PID computes the engine torque (or the brake pressure):
+\[
+T = K_p\, e(t) + K_i \int_0^t e(\tau)\, d\tau + K_d\, \frac{d e(t)}{dt}
+\]
+When the wheel spins too much, $\lambda_{actual} > \lambda_{desired}$, so the error is negative and the torque is reduced. This keeps the traction on low-grip surfaces and improves stability and acceleration.
+
+\subsubsection{ESP and torque vectoring}
+The \textbf{ESP} prevents skidding by controlling the \textbf{yaw rate} of the vehicle, especially in sharp turns or with low traction. Its objective is to keep the desired yaw rate $\dot\psi_{desired}$, so that the vehicle follows the intended path, reducing the risk of skidding or oversteer. The desired yaw rate depends on the steering angle and on the vehicle speed. For example, from the kinematic bicycle model, $\dot\psi_{desired} \approx v\,\tan\delta / L$. The error is:
+\[
+e(t) = \dot\psi_{desired} - \dot\psi_{actual}
+\]
+and the PID computes a corrective torque, applied by braking single wheels (ESP) or by distributing the drive torque among the wheels (torque vectoring):
+\[
+T = K_p\, e(t) + K_i \int_0^t e(\tau)\, d\tau + K_d\, \frac{d e(t)}{dt}
+\]
+If the car rotates less than requested (understeer), the correction increases the yaw. If it rotates more (oversteer), the correction reduces it. This stabilizes the vehicle in difficult manoeuvres and on adverse road conditions.
+
+{\footnotesize\noindent\textbf{References:} K.~J.~Åström, \emph{PID Control}, 2002; R.~C.~Coulter, \emph{Implementation of the Pure Pursuit Path Tracking Algorithm}, 1992; MathWorks, \emph{Pure Pursuit Controller}; S.~Thrun et al., \emph{Stanley: The robot that won the DARPA Grand Challenge}, 2006; R.~Rajamani, \emph{Vehicle Dynamics and Control}; U.~Kiencke and L.~Nielsen, \emph{Automotive Control Systems}.\par}

@@ -1,0 +1,400 @@
+\section{Motion Control: Introduction and PID}
+
+With a vehicle model we can predict how the vehicle responds to the commands. Now we look at the opposite problem: how to compute the commands so that the vehicle follows the reference produced by the planner. In this section we introduce the general structures and terminology of control, and then the most widely used controller, the \textbf{PID}.
+
+\subsection{Controlling a dynamic system}
+A \textbf{dynamic system} is a mathematical representation of the relation between an \textbf{input} signal $u$ and an \textbf{output} signal $y$. The system has a \textbf{state} $x$, made of the variables that describe its behaviour. For a linear system:
+\[
+\dot x(t) = A\, x(t) + B\, u(t), \qquad y(t) = C\, x(t) + D\, u(t)
+\]
+This is the same state-space form of the vehicle models of the previous section, with an output equation added: $y$ is what we can measure, which is not necessarily the whole state.
+
+Most modern control systems work in \textbf{discrete time}: signals and actions are updated at specific time intervals, not continuously. There are three reasons for this:
+\begin{compactitemize}
+    \item controllers are usually implemented on digital computers or microcontrollers, which process data at discrete time steps;
+    \item sampling the system at discrete intervals allows the use of digital sensors and actuators;
+    \item discrete-time control can reduce the computational complexity, which makes real-time control feasible even for complex systems.
+\end{compactitemize}
+
+\subsection{General control structures}
+In \textbf{open-loop control} the output is not measured and not used for adjustment: the controller relies only on predefined inputs. For example, we press the accelerator by a fixed amount and hope to reach the desired speed. In \textbf{closed-loop control} the output is measured and \textbf{fed back} to adjust the inputs, which gives a more accurate and adaptive control. The controller acts on the \textbf{error} $e(t)$, i.e.\ the difference between the setpoint and the measured output.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[>=latex, font=\small,
+        blk/.style={draw, rounded corners, minimum width=1.9cm, minimum height=0.8cm, align=center}]
+        % open loop
+        \node[anchor=east] at (0,1.8) {setpoint};
+        \node[blk, draw=green!60!black] (c1) at (1.6,1.8) {Controller};
+        \node[blk, draw=magenta] (p1) at (4.6,1.8) {Process\\(plant)};
+        \draw[->] (0,1.8) -- (c1);
+        \draw[->] (c1) -- node[above] {$u$} (p1);
+        \draw[->] (p1) -- (6.6,1.8) node[right] {output $y$};
+        \node[font=\small\bfseries] at (3,2.75) {Open loop};
+        % closed loop
+        \node[anchor=east] at (0,0) {setpoint};
+        \node[draw, circle, inner sep=1pt] (s) at (0.5,0) {$\Sigma$};
+        \node[blk, draw=green!60!black] (c2) at (2.5,0) {Controller};
+        \node[blk, draw=magenta] (p2) at (5.4,0) {Process\\(plant)};
+        \draw[->] (0,0) -- (s);
+        \draw[->] (s) -- node[above] {$e(t)$} (c2);
+        \draw[->] (c2) -- node[above] {$u$} (p2);
+        \draw[->] (p2) -- (7.4,0) node[right] {output $y$};
+        \draw[->] (6.8,0) -- (6.8,-1.1) -- (0.5,-1.1) node[midway, below] {feedback} -- (s) node[pos=0.8, right] {$-$};
+        \node[font=\small\bfseries] at (3.5,0.95) {Closed loop};
+    \end{tikzpicture}
+    \caption{Open-loop and closed-loop control}
+\end{figure}
+
+A general control structure combines a \textbf{feedback} and a \textbf{feedforward} controller, and possibly an \textbf{observer}:
+\begin{compactitemize}
+    \item the \textbf{feedback} controller corrects the deviations by comparing the output with the desired value;
+    \item the \textbf{feedforward} controller anticipates the needed input from the reference, and corrects it before errors occur. Its output $u_{ff}$ is added to the feedback output $u_{fb}$;
+    \item the \textbf{observer} estimates the states or the disturbances that are not measured ($\hat x$). It can improve the accuracy of the feedback by giving it more information. The \textbf{Kalman filter} is a type of observer.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[>=latex, font=\small,
+        blk/.style={draw, rounded corners, minimum width=1.9cm, minimum height=0.8cm, align=center}]
+        \node[anchor=east] at (0,0) {$y_r$};
+        \node[draw, circle, inner sep=1pt] (s1) at (0.9,0) {$\Sigma$};
+        \node[blk] (fb) at (2.9,0) {Feedback};
+        \node[blk] (ff) at (2.9,1.4) {Feedforward};
+        \node[draw, circle, inner sep=1pt] (s2) at (4.9,0) {$\Sigma$};
+        \node[blk] (pr) at (7,0) {Process};
+        \node[blk] (ob) at (7,-1.5) {Observer};
+        \draw[->] (0,0) -- (s1);
+        \draw[->] (0.4,0) |- (ff);
+        \draw[->] (s1) -- node[above] {$e$} (fb);
+        \draw[->] (fb) -- node[above] {$u_{fb}$} (s2);
+        \draw[->] (ff) -| node[pos=0.25, above] {$u_{ff}$} (s2);
+        \draw[->] (s2) -- node[above] {$u$} (pr);
+        \draw[->] (pr) -- (9,0) node[right] {$y$};
+        \draw[->] (8.5,0) |- (ob.east);
+        \draw[->] (5.6,0) |- (ob.west);
+        \draw[->] (ob.south) -- (7,-2.3) -| node[pos=0.25, below] {$\hat x$} (s1) node[pos=0.95, right] {$-$};
+    \end{tikzpicture}
+    \caption{General control structure with feedback, feedforward and observer}
+\end{figure}
+
+\subsubsection{Feedforward and feedback}
+\textbf{Feedforward control} anticipates changes: it adjusts the inputs according to the external disturbances or to the setpoint \emph{before} errors appear in the output. It does not use the output, but models or measurements of the input disturbances.
+\begin{compactitemize}
+    \item \textbf{Pros}: it responds quickly to anticipated disturbances; it reduces the lag, since it does not wait for the error to be measured; it is effective for predictable disturbances with known effects.
+    \item \textbf{Cons}: it requires accurate models of the system and of the disturbances; it is ineffective for disturbances or changes not captured by the model; it can be costly or complex to implement, because the models must be calibrated.
+\end{compactitemize}
+
+\textbf{Feedback control} continuously monitors the output and adjusts the inputs to reduce the deviation from the setpoint. It reacts to errors and corrects them \emph{after} they occur.
+\begin{compactitemize}
+    \item \textbf{Pros}: it corrects unexpected disturbances; it reduces the impact of model inaccuracies, since it uses the actual output; it is often simpler to implement, especially without precise models.
+    \item \textbf{Cons}: it responds only after an error has occurred, so the response is slower; it can lead to oscillations or instability if not properly tuned; it is less effective in systems with large time delays, because the corrections are delayed.
+\end{compactitemize}
+The two approaches are complementary, which is why they are often used together: the feedforward does most of the work quickly, and the feedback corrects what the model did not predict.
+
+\subsection{Terminology}
+\noindent\begin{minipage}[c]{0.6\textwidth}
+The response of a system to a change of the setpoint (a step) is described by:
+\begin{compactitemize}
+    \item \textbf{overshoot}: how much the output exceeds the setpoint during the transient. It is often expressed as a percentage of the final value;
+    \item \textbf{rise time}: the time needed to go from a lower percentage (e.g.\ 10\%) to a higher percentage (e.g.\ 90\%) of the final value. It tells how quickly the output approaches the setpoint;
+    \item \textbf{settling time}: the time after which the output stays within a certain band (e.g.\ 2\%) around the setpoint. It tells how long the system takes to stabilize;
+    \item \textbf{steady-state error}: the difference between the setpoint and the output as time goes to infinity, i.e.\ a persistent offset from the target.
+\end{compactitemize}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.36\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C16_1.png}
+    \captionof{figure}{Step response: overshoot, rise time, settling time and steady-state error}
+\end{minipage}
+
+\subsection{PID controller}
+The \textbf{Proportional-Integral-Derivative} (PID) controller is a widely used feedback strategy. It combines three control actions (proportional, integral and derivative) to correct the error and make the system reach and keep the setpoint with minimal overshoot and steady-state error. It is used in many industries: automotive (e.g.\ cruise control), manufacturing (e.g.\ temperature control in furnaces) and robotics (e.g.\ motor speed control). It is popular because it is simple, effective and versatile, and it can control a wide range of mechanical and electrical systems.
+
+\begin{infobox}[History]
+In 1922 the Russian-American engineer Nicolas Minorsky developed the formal PID control law for the automatic steering of ships. He observed that a helmsman steers by considering not only the current course error, but also the accumulated past error and the rate of change of the course. These are exactly the three terms of the PID.
+\end{infobox}
+
+\subsubsection{Proportional term}
+The proportional term changes the control output in proportion to the error. The correction depends on how far the output is from the setpoint:
+\[
+u(t) = K_p\, e(t)
+\]
+
+\subsubsection{Integral term}
+The integral term aims to \textbf{eliminate the steady-state error}. It integrates the error over time, so it corrects persistent deviations from the setpoint:
+\[
+u(t) = K_p\, e(t) + K_i \int_0^t e(\tau)\, d\tau
+\]
+Even when the current error is small, the integral keeps the memory of the past errors, so it can provide the input needed at steady state.
+
+\subsubsection{Derivative term}
+The derivative term estimates the \textbf{future trend} of the error through its derivative. It reacts to the rate of change of the error, which reduces the overshoot and improves stability:
+\[
+\boxed{u(t) = K_p\, e(t) + K_i \int_0^t e(\tau)\, d\tau + K_d\, \frac{d e(t)}{dt}}
+\]
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[>=latex, font=\small,
+        blk/.style={draw=green!50!black, minimum width=1.6cm, minimum height=0.75cm, align=center},
+        gain/.style={draw=orange!80!black, minimum width=0.7cm, minimum height=0.6cm}]
+        \node[anchor=east] at (0,0) {setpoint};
+        \node[draw, circle, inner sep=1pt] (s) at (0.5,0) {$\Sigma$};
+        \node[gain] (kp) at (2.2,1.2) {$K_p$};
+        \node[gain] (ki) at (2.2,0) {$K_i$};
+        \node[gain] (kd) at (2.2,-1.2) {$K_d$};
+        \node[blk] (p) at (3.9,1.2) {$e(t)$};
+        \node[blk] (i) at (3.9,0) {$\int_0^t e\,d\tau$};
+        \node[blk] (d) at (3.9,-1.2) {$\frac{de}{dt}$};
+        \node[draw, circle, inner sep=1pt] (s2) at (5.6,0) {$\Sigma$};
+        \node[draw=orange, rounded corners, minimum width=1.8cm, minimum height=0.8cm, align=center] (pl) at (7.4,0) {Process\\(plant)};
+        \draw[->] (0,0) -- (s);
+        \draw[->] (s) -- node[above, pos=0.4] {$e$} (1.3,0) |- (kp);
+        \draw[->] (1.3,0) -- (ki);
+        \draw[->] (1.3,0) |- (kd);
+        \draw[->] (kp) -- (p); \draw[->] (ki) -- (i); \draw[->] (kd) -- (d);
+        \draw[->] (p) -| (s2); \draw[->] (i) -- (s2); \draw[->] (d) -| (s2);
+        \draw[->] (s2) -- node[above] {$u$} (pl);
+        \draw[->] (pl) -- (9.4,0) node[right] {output};
+        \draw[->] (8.9,0) -- (8.9,-2.1) -- (0.5,-2.1) node[midway, below] {feedback} -- (s) node[pos=0.9, right] {$-$};
+        \draw[dashed, gray] (1.0,-1.75) rectangle (4.95,1.75);
+        \node[gray, font=\scriptsize, anchor=south west] at (1.0,1.75) {PID controller};
+    \end{tikzpicture}
+    \caption{Block diagram of a PID controller}
+\end{figure}
+
+\subsubsection{Damping}
+\textbf{Damping} is the ability of a system to reduce oscillations and settle to a steady state after a disturbance or a change of setpoint. There are three cases:
+\begin{compactitemize}
+    \item \textbf{overdamped}: the system returns to the setpoint slowly, without oscillations, but the response may be slower than desired;
+    \item \textbf{underdamped}: the system oscillates before settling. The response is faster, but it can overshoot and oscillate around the target, which can lead to instability if not controlled;
+    \item \textbf{critically damped}: the system returns to the setpoint quickly and without oscillations. It is the ideal balance between speed and stability, and usually it is the desired response.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}
+    \begin{axis}[
+        width=0.7\textwidth, height=5cm,
+        axis lines=left, grid=major,
+        xlabel={time}, ylabel={output},
+        xmin=0, xmax=15, ymin=0, ymax=1.7,
+        xtick=\empty, ytick={0,1},
+        samples=200, legend pos=outer north east, legend cell align=left,
+        legend style={font=\small}]
+        \addplot[blue, thick, domain=0:15] {1 - (-3.732*exp(-0.268*x) + 0.268*exp(-3.732*x))/(-3.464)};
+        \addlegendentry{overdamped}
+        \addplot[red, thick, domain=0:15] {1 - exp(-0.2*x)*(cos(deg(0.9798*x)) + 0.2041*sin(deg(0.9798*x)))};
+        \addlegendentry{underdamped}
+        \addplot[green!60!black, thick, domain=0:15] {1 - (1+x)*exp(-x)};
+        \addlegendentry{critically damped}
+        \addplot[black, dashed, domain=0:15] {1};
+        \addlegendentry{setpoint}
+    \end{axis}
+    \end{tikzpicture}
+    \caption{Step response of a second-order system with different damping}
+\end{figure}
+
+\subsubsection{PID in autonomous driving}
+PID control is widely used in autonomous driving, for example for:
+\begin{compactitemize}
+    \item \textbf{vehicle speed control}, to keep a constant speed or to adapt it to the road conditions;
+    \item \textbf{steering control}, to follow a predefined path or lane;
+    \item \textbf{adaptive cruise control}, to keep a safe distance from the preceding car by adjusting the speed.
+\end{compactitemize}
+
+\subsection{Examples: longitudinal tracking and cruise control}
+On a computer the PID is computed in discrete time, with a sample time $\Delta t$. The integral becomes a sum and the derivative a finite difference:
+\[
+K_i \int_0^t e(\tau)\, d\tau \approx K_i \sum_{i=0}^{t} e(i)\, \Delta t_i, \qquad
+K_d\, \frac{d e(t)}{dt} \approx K_d\, \frac{e(t) - e(t-1)}{\Delta t}
+\]
+In the following examples $\Delta t$ is included in the gains, so the integral is just the sum of the errors and the derivative is the difference between two consecutive errors.
+
+\begin{examplebox}[Longitudinal tracking with a P controller]
+A vehicle must reach a goal at 10~km. The error is the distance to the goal, and a P controller with $K_p = 5$ (km/h per km) sets the speed $v = K_p\, e(t)$:
+\begin{center}
+\small
+\begin{tabular}{c|c|c}
+position [km] & $e(t)$ [km] & $K_p\, e(t)$ \\ \hline
+0 & $10 - 0 = 10$ & 50 km/h \\
+3 & $10 - 3 = 7$ & 35 km/h \\
+5 & 5 & 25 km/h \\
+7 & 3 & 15 km/h \\
+8 & 2 & 10 km/h \\
+9 & 1 & 5 km/h \\
+10 & 0 & 0 km/h
+\end{tabular}
+\end{center}
+The vehicle is fast when it is far from the goal and slows down as it approaches it, stopping exactly at the goal. Here the P controller has no steady-state error, because the process (position) integrates the speed by itself: no input is needed to stay at the goal.
+\end{examplebox}
+
+\begin{examplebox}[Cruise control with P and PI and PID controllers]
+The setpoint is 100~km/h, and the controller sets the accelerator position (0--10~cm). We assume that the car keeps 100~km/h with the pedal at 5~cm.
+
+\textbf{P controller} ($K_p = 0.1$ cm per km/h):
+\begin{center}
+\small
+\begin{tabular}{c|c|c}
+speed [km/h] & $e(t)$ & $K_p\, e(t)$ \\ \hline
+0 & 100 & 10 cm \\
+30 & 70 & 7 cm \\
+50 & 50 & 5 cm \\
+60 & 40 & 4 cm \\
+60 & 40 & 4 cm
+\end{tabular}
+\end{center}
+The speed stops below the setpoint: a \textbf{steady-state error} appears. At the setpoint the error would be zero, so the pedal would be zero and the car would slow down. Some error is therefore always needed to keep the pedal pressed.
+
+\textbf{PI controller} ($K_p = 0.1$, $K_i = 0.01$):
+\begin{center}
+\small
+\begin{tabular}{c|c|c|c|c}
+speed & $e(t)$ & $K_p\, e(t)$ & $K_i \sum e(t)$ & sum \\ \hline
+0 & 100 & 10.0 cm & $0.01 \cdot 100 = 1.0$ cm & 11 cm \\
+30 & 70 & 7.0 cm & $0.01 \cdot 170 = 1.7$ cm & 8.7 cm \\
+50 & 50 & 5.0 cm & $0.01 \cdot 220 = 2.2$ cm & 7.2 cm \\
+70 & 30 & 3.0 cm & $0.01 \cdot 250 = 2.5$ cm & 5.5 cm \\
+80 & 20 & 2.0 cm & $0.01 \cdot 270 = 2.7$ cm & 4.7 cm \\
+80 & 20 & 2.0 cm & $0.01 \cdot 290 = 2.9$ cm & 4.9 cm
+\end{tabular}
+\end{center}
+While the error persists, the integral keeps growing and pushes the pedal further, until the error goes to zero. At steady state the pedal is held entirely by the integral term.
+
+\textbf{PID controller} ($K_p = 0.1$, $K_i = 0.018$, $K_d = 0.1$):
+\begin{center}
+\small
+\begin{tabular}{c|c|c|c|c|c}
+speed & $e(t)$ & $K_p\, e$ & $K_i \sum e$ & $K_d\,(e(t) - e(t-1))$ & sum \\ \hline
+0 & 100 & 10.0 & 1.8 & $0.1 \cdot (100-100) = 0.0$ & 11.8 cm \\
+30 & 70 & 7.0 & 3.1 & $0.1 \cdot (70-100) = -3.0$ & 7.1 cm \\
+50 & 50 & 5.0 & 4.0 & $0.1 \cdot (50-70) = -2.0$ & 7.0 cm \\
+70 & 30 & 3.0 & 4.5 & $0.1 \cdot (30-50) = -2.0$ & 5.5 cm \\
+80 & 20 & 2.0 & 4.9 & $0.1 \cdot (20-30) = -1.0$ & 5.9 cm \\
+90 & 10 & 1.0 & 5.0 & $0.1 \cdot (10-20) = -1.0$ & 5.0 cm \\
+100 & 0 & 0.0 & 5.0 & $0.1 \cdot (0-10) = -1.0$ & 4.0 cm \\
+100 & 0 & 0.0 & 5.0 & $0.1 \cdot (0-0) = 0.0$ & 5.0 cm
+\end{tabular}
+\end{center}
+When the error decreases quickly, the derivative term is negative and releases the pedal in advance, which limits the overshoot. The result is a critically damped response: the speed reaches 100~km/h, and the integral holds the pedal at exactly the 5~cm needed.
+\end{examplebox}
+
+\subsection{Tuning a PID}
+\subsubsection{Known and unknown dynamics}
+If the system dynamics are well understood, the PID gains can be computed by first deriving the \textbf{transfer function} of the system, i.e.\ the relation between input and output in the Laplace domain. Techniques such as Bode plot placement then give the appropriate gains. However, this approach usually gives only \textbf{initial values}, because the exact dynamics of complex systems are difficult to model precisely.
+
+When the dynamics are not well known, it is hard to determine the optimal gains analytically. In this case \textbf{empirical tuning} methods are used, such as trial and error, or system identification techniques that approximate the behaviour of the system. The gains are adjusted by observing the response of the system, even without an explicit transfer function.
+
+\subsubsection{Tuning methods}
+Several tuning methods exist, suited to different systems and requirements. The most common are:
+\begin{compactitemize}
+    \item \textbf{Ziegler--Nichols method}: a popular heuristic method. We start with only the proportional term and increase $K_p$ until it reaches a value $K_u$ (ultimate gain) at which the output oscillates with constant amplitude and period $T_u$. Then the other gains are computed from the table below;
+    \item \textbf{manual tuning}: a trial-and-error approach, where the gains are adjusted by hand according to the observed response.
+\end{compactitemize}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{c|c|c|c}
+        Controller & $K_p$ & $K_i$ & $K_d$ \\ \hline
+        P & $K_u/2$ & 0 & 0 \\
+        PI & $K_u/2$ & $K_u/T_u$ & 0 \\
+        PID & $K_u/1.7$ & $K_u/2T_u$ & $K_u T_u/8$
+    \end{tabular}
+    \caption{Ziegler--Nichols tuning rules (as given in the slides)}
+\end{table}
+
+\begin{infobox}[Note on Ziegler--Nichols]
+\textbf{Open loop or closed loop.} Ziegler and Nichols proposed two different methods. In the \emph{open-loop} method (reaction curve) the controller is removed, a step is applied to the process, and the gains are computed from the delay and the time constant of the response. In the \emph{closed-loop} method (ultimate gain) only the P term is kept in the loop, and $K_p$ is increased until a sustained oscillation appears, which gives $K_u$ and $T_u$. The slide calls the method ``open-loop'', but the procedure it describes is the \textbf{closed-loop} one.
+
+\textbf{Gains or times.} The PID can also be written in the \emph{standard form}, with the integral time $T_i$ and the derivative time $T_d$ (in seconds):
+\[
+u = K_p \left( e + \frac{1}{T_i} \int e\, d\tau + T_d\, \frac{de}{dt} \right)
+\qquad\Longrightarrow\qquad
+K_i = \frac{K_p}{T_i}, \quad K_d = K_p\, T_d
+\]
+The classic closed-loop rules are given in this form ($K_p = 0.6\,K_u$, $T_i = T_u/2$, $T_d = T_u/8$ for the PID; $K_p = 0.45\,K_u$, $T_i = T_u/1.2$ for the PI). Converting them into gains and comparing with the slide:
+\begin{center}
+\small
+\begin{tabular}{l|c|c}
+ & Classic Ziegler--Nichols & Slide \\ \hline
+PID $K_p$ & $0.6\,K_u$ & $K_u/1.7 \approx 0.59\,K_u$ \\
+PID $K_i$ & $0.6\,K_u/(T_u/2) = 1.2\,K_u/T_u$ & $K_u/(2T_u) = 0.5\,K_u/T_u$ \\
+PID $K_d$ & $0.6\,K_u \cdot T_u/8 = 0.075\,K_u T_u$ & $K_u T_u/8 = 0.125\,K_u T_u$ \\
+PI $K_p$ & $0.45\,K_u$ & $0.5\,K_u$ \\
+PI $K_i$ & $0.45\,K_u/(T_u/1.2) = 0.54\,K_u/T_u$ & $K_u/T_u$
+\end{tabular}
+\end{center}
+$K_p$ matches. For $K_d$ the slide seems to multiply $T_d$ by $K_u$ instead of $K_p$ (the factor 0.6 is missing). For $K_i$ the factor 2 seems to be in the wrong place: $K_p/(T_u/2)$ instead of $K_u/(2T_u)$. Since other variants of the method exist (e.g.\ ``some overshoot'' and ``no overshoot'' rules), check with the professor which table is intended.
+\end{infobox}
+
+Figure~\ref{fig:pid-tuning} shows the typical effect of each gain:
+\begin{compactitemize}
+    \item $K_p$ \textbf{too small} gives a slow response far from the setpoint; \textbf{too large} gives overshoot and oscillations;
+    \item $K_i$ \textbf{too small} leaves the output below the setpoint for a long time; \textbf{too large} makes the oscillations grow, up to instability;
+    \item $K_d$ \textbf{too small} does not damp the overshoot; \textbf{too large} gives fast oscillations, because the derivative amplifies the noise and the fast changes of the error.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \setlength{\tabcolsep}{2pt}
+    \begin{tabular}{rccc}
+        & $K_p$ & $K_i$ & $K_d$ \\
+        \raisebox{0.6cm}{\small too small} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_p_small.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_i_small.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_d_small.png} \\
+        \raisebox{0.6cm}{\small too large} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_p_large.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_i_large.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_d_large.png} \\
+        \raisebox{0.6cm}{\small correct} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_p_ok.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_i_ok.png} &
+        \includegraphics[width=0.28\textwidth]{images/C16_tune_d_ok.png}
+    \end{tabular}
+    \caption{Effect of each PID gain on the response (dashed line: setpoint)}
+    \label{fig:pid-tuning}
+\end{figure}
+
+\subsection{Windup and anti-windup}
+\textbf{Windup} happens in the integral term when it accumulates a large error over time, so that the controller outputs excessively high values. It typically happens when the control output \textbf{saturates} (e.g.\ because of actuator limits) but the integral keeps accumulating. When the error finally changes sign, the integral needs a long time to ``unwind'', which causes overshoot or instability.
+
+\textbf{Anti-windup} techniques limit or adjust the accumulation of the integral term when the output is saturated, so that the system stays stable. Common strategies are:
+\begin{compactitemize}
+    \item \textbf{back-calculation}: the integral is corrected using the difference between the computed output and the saturated output;
+    \item \textbf{reset}: the integral term is reset when the output saturates;
+    \item \textbf{conditional integration}: the integration is stopped or reduced while the output is saturated;
+    \item \textbf{integral clamping}: the integral term is limited to a maximum value.
+\end{compactitemize}
+For example, back-calculation and clamping can be combined:
+\[
+u(t) = K_p\, e(t) + \operatorname{clamp}\!\left(K_i \int_0^t e(\tau)\, d\tau - K_{bw}\,\big[u(t) - u_{sat}\big],\ -I_{max},\ I_{max}\right) + K_d\, \frac{d e(t)}{dt}
+\]
+where $u_{sat}$ is the saturated output and $K_{bw}$ the back-calculation gain. When the output is not saturated, $u = u_{sat}$ and the correction is zero. When it saturates, the term $K_{bw}(u - u_{sat})$ reduces the integral action. In many implementations the back-calculation term is integrated together with the error, i.e.\ $\int \big(K_i\, e - K_{bw}(u - u_{sat})\big)\, d\tau$, so that it slowly drains the accumulated integral.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.42\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/C16_2.png}
+        \caption{Windup: the integral of the error causes a large overshoot}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.52\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/C16_3.png}
+        \caption{Control with windup (left) and with anti-windup protection (right)}
+    \end{subfigure}
+    \caption{Integral windup and anti-windup}
+\end{figure}
+
+\subsection{Which terms to use?}
+We do not always need all three terms: in many cases one or two are enough. The choice depends on the characteristics of the system and on the type of control required:
+\begin{compactitemize}
+    \item \textbf{P}: when a quick response is needed and the system has a small steady-state error;
+    \item \textbf{PI}: when the steady-state error must be eliminated and the output must be precisely regulated (e.g.\ temperature control), while a fast response or a small overshoot is not a priority. It is often used with constant disturbances;
+    \item \textbf{PD}: when a quick response without significant overshoot is needed and oscillations must be avoided (e.g.\ speed control), while the steady-state error is not critical;
+    \item \textbf{PID}: when both precise regulation and a quick response with small oscillations are required. It is most useful with both steady-state errors and dynamic disturbances.
+\end{compactitemize}
+
