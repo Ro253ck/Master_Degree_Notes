@@ -1,0 +1,335 @@
+\section{Velocity Estimation with Radars}
+
+The radar was introduced in the sensors chapter (Section~\ref{sec:sensors-radar}). Here we look at it in more detail: how a \textbf{MIMO FMCW radar} measures range, angle and radial velocity, and how these measurements can be used to estimate the velocity of the \textbf{ego-vehicle} and of the \textbf{other objects}, e.g.\ the opponents in a race.
+
+\subsection{What is a radar?}
+\textbf{Radar} stands for \emph{Radio Detection and Ranging}. It uses electromagnetic waves to detect objects and to measure their distance, their radial speed and their direction. The basic principle is to transmit a radio signal and receive the echoes reflected by the targets:
+\begin{compactitemize}
+    \item the \textbf{time delay} of the echo gives the \textbf{range};
+    \item the \textbf{Doppler shift} gives the \textbf{velocity};
+    \item the \textbf{antenna array} gives the \textbf{angle}.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[height=2.6cm]{images/C12b_1.png}
+        \caption{ARS540}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[height=2.6cm]{images/C12b_2.png}
+        \caption{DRVEGRD 171}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[height=2.6cm]{images/C12b_3.png}
+        \caption{ProWave Gen21}
+    \end{subfigure}
+    \caption{Examples of automotive radars}
+\end{figure}
+
+\subsection{MIMO FMCW radar}
+\subsubsection{MIMO: virtual array}
+\noindent\begin{minipage}[c]{0.77\textwidth}
+\textbf{MIMO} means \emph{Multiple-Input Multiple-Output}: the radar has several \textbf{transmit} (TX) and several \textbf{receive} (RX) antennas. By switching which antenna transmits, every TX--RX pair behaves like a separate receiving element. With $N_{TX}$ transmitters and $N_{RX}$ receivers we obtain $N_{TX} \cdot N_{RX}$ elements, i.e.\ a \textbf{virtual array} much larger than the physical one. A larger aperture means a finer \textbf{angular resolution}, without adding real antennas.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.2\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C12b_4.png}
+    \captionof{figure}{MIMO array}
+\end{minipage}
+
+\subsubsection{FMCW: the chirp}
+\textbf{FMCW} means \emph{Frequency-Modulated Continuous-Wave}. The radar transmits continuously a \textbf{chirp}, a signal whose instantaneous frequency increases linearly in time, from $f_c$ to $f_c + B$ over the chirp duration $T$. The chirps are repeated with period $T_0$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{images/C12b_5.png}
+    \caption{FMCW signal: instantaneous frequency (top) and amplitude (bottom) of a sequence of chirps}
+\end{figure}
+
+\subsubsection{Range and velocity extraction}
+The received signal is a \textbf{delayed} and \textbf{Doppler-shifted} replica of the transmitted chirp:
+\begin{compactitemize}
+    \item the \textbf{delay} is due to the distance of the object;
+    \item the \textbf{Doppler shift} is due to the velocity of the object.
+\end{compactitemize}
+Mixing the transmitted and the received chirp gives the \textbf{beat frequency} $f_b$, which encodes both range and velocity. The two can be separated by analyzing \textbf{multiple chirps}: within one chirp, $f_b$ gives the range (as in the sensors chapter); across consecutive chirps, the phase of the echo changes because the target has moved a little, and this phase change gives the velocity.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/C12b_6.png}
+    \caption{Transmitted (TX) and received (RX) chirps: their frequency difference is the beat frequency}
+\end{figure}
+
+\subsubsection{Range and velocity ambiguities}
+The \textbf{maximum unambiguous range} is set by the chirp duration $T$:
+\[
+r_{max} = \frac{c\, T}{2}
+\]
+i.e.\ the echo must come back (round trip $2r/c$) within the chirp it belongs to.
+
+The \textbf{maximum unambiguous velocity} is set by the chirp period $T_0$:
+\[
+v_{max} = \frac{\lambda}{4\, T_0}
+\]
+where $\lambda$ is the wavelength. Between two chirps the phase of the echo changes by $\Delta\varphi = 4\pi\, v\, T_0 / \lambda$. A phase can only be measured in $(-\pi, \pi]$, so $|\Delta\varphi| < \pi$ gives exactly $|v| < \lambda / (4 T_0)$. Faster targets ``wrap around'' and appear with a wrong velocity (Section~\ref{sec:radar-dealiasing}).
+
+These relations show a trade-off: \textbf{long chirps} extend the range but reduce the Doppler tolerance, while \textbf{short chirps} support higher velocities at the cost of a shorter range.
+
+\subsection{Radar measurements}
+For each \textbf{detection} the radar gives:
+\begin{compactitemize}
+    \item the \textbf{range} $r$ (m): distance of the object from the radar;
+    \item the \textbf{azimuth} angle $\theta$ (rad): direction of the object in the horizontal plane;
+    \item the \textbf{elevation} angle $\phi$ (rad): direction of the object in the vertical plane;
+    \item the \textbf{radial (Doppler) velocity} $v_d$ (m/s): the velocity of the object projected onto the bearing vector.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/C12b_7.png}
+    \caption{Geometry of a radar detection: the sensor on the car, the $l$-th detection at range $r_l$ and angle $\vartheta_l$, and its Doppler velocity $v_l^D$}
+\end{figure}
+
+The \textbf{bearing} is the unit vector pointing towards the detected object:
+\[
+\mathbf{b} =
+\begin{bmatrix}
+\cos\theta\cos\phi\\
+\sin\theta\cos\phi\\
+\sin\phi
+\end{bmatrix}
+\]
+so the position of the detection is:
+\[
+\mathbf{P} = r\, \mathbf{b}
+\]
+and its radial velocity is:
+\[
+\boxed{v_d = -\mathbf{b}^T \left( \mathbf{v}^{radar}_{radar} - \mathbf{v}^{radar}_{det} \right)}
+\]
+where $\mathbf{v}^{radar}_{radar}$ is the velocity of the radar and $\mathbf{v}^{radar}_{det}$ the velocity of the detected object, both in the radar frame.
+
+The key points are:
+\begin{compactitemize}
+    \item the Doppler velocity is a \textbf{scalar}: the projection of the \textbf{relative velocity} onto the bearing vector. The radar does not see the velocity component perpendicular to the line of sight;
+    \item if the detected object is \textbf{not moving} ($\mathbf{v}^{radar}_{det} = 0$), the radar measures \textbf{its own velocity};
+    \item to know the velocity of an object, we must know the velocity of the radar.
+\end{compactitemize}
+
+\subsection{Ego-velocity estimation}
+\subsubsection{The linear system}
+Most detections come from static objects (road, barriers, buildings). For a static detection:
+\[
+v_d = -\mathbf{b}^T \mathbf{v}^{radar}_{radar}
+\]
+which is one linear equation in the three unknowns of $\mathbf{v}^{radar}_{radar}$. With $N$ detections we get an overdetermined linear system:
+\[
+\begin{bmatrix}
+-\mathbf{b}_0^T\\
+-\mathbf{b}_1^T\\
+\vdots\\
+-\mathbf{b}_N^T
+\end{bmatrix}
+\mathbf{v}^{radar}_{radar}
+=
+\begin{bmatrix}
+v_{d_0}\\
+v_{d_1}\\
+\vdots\\
+v_{d_N}
+\end{bmatrix}
+\]
+which is solved with least squares (Section~\ref{sec:least-squares}). Then the velocity of the radar is converted into the velocity of the ego-vehicle, taking into account the rotation between the two frames and the \textbf{lever arm}: the radar is not mounted at the vehicle origin, so when the vehicle rotates the two points move with different velocities:
+\[
+\mathbf{v}^{ego}_{ego} = \mathbf{R}_{ego \leftarrow radar} \left( \mathbf{v}^{radar}_{radar} + \boldsymbol{\omega}_{radar} \times \mathbf{t}_{radar \leftarrow ego} \right)
+\]
+This is the rigid-body velocity relation: the velocity of a second point of the same body is the velocity of the first point plus $\boldsymbol{\omega} \times$ (relative position).
+
+\subsubsection{Why the direct solution is not enough}
+Solving the linear system directly is not always possible:
+\begin{compactitemize}
+    \item if many detections are close to each other, their bearing vectors are similar, the rows of the matrix are almost equal, and the system is \textbf{ill-conditioned};
+    \item \textbf{outliers} and \textbf{moving} detections (other vehicles) violate the static assumption and corrupt the estimate.
+\end{compactitemize}
+The following methods address these problems.
+
+\subsubsection{REVE: Radar Ego Velocity Estimator}
+REVE uses a \textbf{3-point RANSAC} followed by least squares:
+\begin{enumerate}
+    \item select 3 random detections;
+    \item solve the linear system with them;
+    \item compute the error of this solution on the other detections;
+    \item repeat until convergence or a maximum number of iterations.
+\end{enumerate}
+Three detections are the minimum needed, since the unknown velocity has three components. The solution with the most inliers wins, and moving objects and outliers end up as outliers. The final velocity is then computed with least squares on all the inliers.
+
+\subsubsection{CREVE: Constrained Radar Ego Velocity Estimator}
+CREVE adds an \textbf{acceleration constraint} from the IMU to REVE:
+\begin{enumerate}
+    \item select 3 random detections;
+    \item solve the linear system;
+    \item compute the error on the other detections;
+    \item repeat until convergence or a maximum number of iterations;
+    \item solve the linear system with the inliers, adding the acceleration constraints from the IMU:
+    \[
+    \mathbf{v}_t - \mathbf{v}_{t-1} \le \mathbf{a}\,\Delta t + \epsilon, \qquad
+    \mathbf{v}_t - \mathbf{v}_{t-1} \ge \mathbf{a}\,\Delta t - \epsilon
+    \]
+\end{enumerate}
+The new velocity can differ from the previous one only by the change measured by the IMU, plus a tolerance $\epsilon$.
+
+\subsubsection{Tikhonov regularization}
+The rationale is that the velocity does not change much between two consecutive iterations. So we keep only the detections compatible with the previous velocity, and we add a \textbf{prior} on the velocity:
+\begin{enumerate}
+    \item given the previous estimate $\mathbf{v}_{t-1}$, set the prior $\mathbf{v}_p = \mathbf{v}_{t-1}$, or $\mathbf{v}_p = \mathbf{v}_{t-1} + \mathbf{a}\,\Delta t$ using the IMU;
+    \item for each detection compute the expected Doppler velocity $\hat v_{d_i} = -\mathbf{b}_i^T \mathbf{v}_p$;
+    \item if $|v_{d_i} - \hat v_{d_i}| > \epsilon$, discard the detection as an outlier or a moving object;
+    \item with the selected detections, solve:
+\end{enumerate}
+\[
+\min_{\mathbf{v}^{radar}_{radar}} \
+\left\|
+\begin{bmatrix} -\mathbf{b}_0^T\\ -\mathbf{b}_1^T\\ \vdots\\ -\mathbf{b}_N^T \end{bmatrix}
+\mathbf{v}^{radar}_{radar}
+-
+\begin{bmatrix} v_{d_0}\\ v_{d_1}\\ \vdots\\ v_{d_N} \end{bmatrix}
+\right\|_2^2
++ \lambda \left\| \mathbf{v}^{radar}_{radar} - \mathbf{v}_p \right\|_2^2
+\]
+The second term (\textbf{Tikhonov regularization}) pulls the solution towards the prior. When the detections are few or ill-conditioned, the prior keeps the problem well-posed, and $\lambda$ sets how much we trust the prior compared to the measurements.
+
+\subsubsection{Kalman filter and moving horizon estimation}
+The velocity can also be estimated over time with a \textbf{Kalman filter} (or a moving horizon estimator), adding a vehicle motion model driven by the IMU:
+\[
+\dot{\mathbf{v}}^{ego}_{ego} = \mathbf{a}_{ego} - \boldsymbol{\omega}_{ego} \times \mathbf{v}^{ego}_{ego}
+\]
+At time $t$, the measurement model of each radar detection predicts its radial velocity from the state $\mathbf{v}_t$:
+\[
+h(\mathbf{v}_t) = -\mathbf{b}_i^T \left( \mathbf{R}_{radar \leftarrow ego} \left( \mathbf{v}_t + \boldsymbol{\omega}_t \times \mathbf{t}_{ego \leftarrow radar} \right) \right)
+\]
+i.e.\ it moves the ego velocity to the radar (lever arm and rotation) and projects it onto the bearing. The \textbf{innovation} is the difference between measured and predicted value:
+\[
+\hat{\mathbf{y}} = v_{d_i} - h(\mathbf{v}_t)
+= v_{d_i} + \mathbf{b}_i^T \left( \mathbf{R}_{radar \leftarrow ego} \left( \mathbf{v}_t + \boldsymbol{\omega}_t \times \mathbf{t}_{ego \leftarrow radar} \right) \right)
+\]
+This is the prediction--update scheme of the Kalman filter chapter: the IMU predicts the velocity, and every radar detection corrects it.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/C12b_8.png}
+    \caption{Longitudinal ($v_x$) and lateral ($v_y$) velocity estimated with RAGE during A2RL testing, compared with a Kistler optical sensor (reference)}
+\end{figure}
+
+\subsubsection{Factor graph}
+The radial velocity can also be a \textbf{factor} in a factor graph (Bundle Adjustment section). In the example below a smoother window of 1.5~s contains the state nodes, connected by IMU factors (400~Hz), LiDAR-inertial odometry factors (10~Hz) and radar speed factors (about 60~Hz). The radar factors come from a filtering and consensus step on the radar beam, and use the bearing and the Doppler velocity of each detection.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/C12b_9.png}
+    \caption{Radar radial velocity factor used inside a factor graph}
+\end{figure}
+
+\subsection{Ambiguous radial velocity}\label{sec:radar-dealiasing}
+Suppose a radar with an unambiguous radial velocity range of $[-25, 25]$~m/s. If the ego-vehicle moves at 35~m/s, a static point straight ahead has a true Doppler velocity of 35~m/s (in magnitude), which is outside the range. The measurement \textbf{wraps around} the interval, and the radar reports $35 - 2 \cdot 25 = -15$~m/s: wrong in magnitude and even in sign. It is like Pac-Man, who exits from one side of the screen and reappears on the other side.
+
+Two possible solutions are:
+\begin{enumerate}
+    \item the \textbf{Chinese Remainder Theorem}: measure with different chirp periods $T_0$, hence different ambiguity ranges, and combine them. It requires tracking the points over consecutive clouds, and a radar that supports a variable $T_0$ in consecutive scans;
+    \item \textbf{continuity of the velocity}: the velocity changes continuously in time, so when the value goes outside the unambiguous range it wraps and creates a \textbf{discontinuity}, which can be detected and corrected.
+\end{enumerate}
+
+\subsubsection{Velocity de-aliasing}
+The true Doppler velocity $v_r$ is always related to the measured, ambiguous one $v_d$ and to the ambiguity limit $v_a$ by:
+\[
+\boxed{v_r = v_d + 2\, n\, v_a}
+\]
+where $n$ is an integer: how many times the true velocity has ``wrapped around'' an interval of width $2v_a$. If $v_r$ were known, $n$ would be:
+\[
+n = \operatorname{round}\!\left( \frac{v_r - v_d}{2 v_a} \right)
+\]
+For example, with $v_r = 35$~m/s, $v_d = -15$~m/s and $v_a = 25$~m/s:
+\[
+n = \operatorname{round}\!\left( \frac{35 - (-15)}{50} \right) = 1
+\]
+But $v_r$ is exactly what we do not know. Since the velocity is continuous, we use instead the \textbf{expected} Doppler velocity $v_e$ from the previous estimate as a guess. For example, with $v_e = 33$~m/s:
+\[
+n = \operatorname{round}\!\left( \frac{v_e - v_d}{2 v_a} \right) = \operatorname{round}\!\left( \frac{33 - (-15)}{50} \right) = \operatorname{round}(0.96) = 1
+\]
+and then:
+\[
+v_r = v_d + 2\, n\, v_a = -15 + 2 \cdot 1 \cdot 25 = 35~\text{m/s}
+\]
+The guess does not need to be exact: thanks to the rounding, an error up to $\pm v_a$ still gives the right $n$. The expected Doppler velocity comes from the previous ego-velocity estimate:
+\[
+v_e = -\mathbf{b}^T \mathbf{v}^{radar}_{t-1,\,radar} = -\mathbf{b}^T \left( \mathbf{R}_{radar \leftarrow ego} \left( \mathbf{v}^{ego}_{t-1,\,ego} + \boldsymbol{\omega}_{t-1} \times \mathbf{t}_{ego \leftarrow radar} \right) \right)
+\]
+
+\subsection{Radar detection fusion}
+Radar detections can be associated with the objects detected by other sensors:
+\begin{compactitemize}
+    \item with \textbf{PointPillars} (LiDAR) detections: for each LiDAR detection, check which radar points fall inside its 3D box;
+    \item with \textbf{YOLO} (camera) detections:
+    \begin{enumerate}
+        \item keep only the \textbf{moving} radar points, i.e.\ points whose radial velocity differs from the one expected for a static point given the ego velocity;
+        \item for each remaining radar point, generate a 3D bounding box;
+        \item merge the intersecting 3D boxes into a list of possible objects;
+        \item project each 3D box into the camera and get the corresponding 2D box;
+        \item compute the IoU (intersection over union) between each YOLO detection and each radar box;
+        \item solve the assignment problem with the \textbf{Munkres} (Hungarian) algorithm, using the IoU as score.
+    \end{enumerate}
+\end{compactitemize}
+
+\subsection{Opponent velocity correction}
+The radar can also correct the velocity of a tracked object, e.g.\ an \textbf{opponent} in a race:
+\begin{enumerate}
+    \item get the ego-vehicle velocity $\mathbf{v}^{ego}_{ego}$ from localization;
+    \item compute the radar velocity from the ego velocity (lever arm and rotation):
+    \[
+    \mathbf{v}^{radar}_{radar} = \mathbf{R}_{radar \leftarrow ego} \left( \mathbf{v}^{ego}_{ego} + \boldsymbol{\omega}_{ego} \times \mathbf{t}_{ego \leftarrow radar} \right)
+    \]
+    \item express the current velocity of the opponent (from its tracklet) in the radar frame:
+    \[
+    \mathbf{v}^{radar}_{opp} = \mathbf{R}_{radar \leftarrow ego}\, \mathbf{R}_{ego \leftarrow opp}\, \mathbf{v}^{opp}_{opp}
+    \]
+    \item for each radar detection on the opponent, compute the expected radial velocity:
+    \[
+    v_e = -\mathbf{b}^T \left( \mathbf{v}^{radar}_{radar} - \mathbf{v}^{radar}_{opp} \right)
+    \]
+    \item de-alias each measured radial velocity using $v_e$;
+    \item solve, using all the radar detections on the opponent:
+\end{enumerate}
+\[
+\min_{\mathbf{v}} \
+\left\|
+\begin{bmatrix} \mathbf{b}_0^T\\ \mathbf{b}_1^T\\ \vdots\\ \mathbf{b}_N^T \end{bmatrix}
+\mathbf{v}
+-
+\begin{bmatrix} v_{d_0} + \mathbf{b}_0^T \mathbf{v}^{radar}_{radar}\\ v_{d_1} + \mathbf{b}_1^T \mathbf{v}^{radar}_{radar}\\ \vdots\\ v_{d_N} + \mathbf{b}_N^T \mathbf{v}^{radar}_{radar} \end{bmatrix}
+\right\|_2^2
++ \lambda \left\| \mathbf{v} - \mathbf{v}^{radar}_{opp} \right\|_2^2
+\]
+Each row comes from $v_d = -\mathbf{b}^T(\mathbf{v}_{radar} - \mathbf{v}) = -\mathbf{b}^T \mathbf{v}_{radar} + \mathbf{b}^T \mathbf{v}$: the radar velocity is known and moved to the right-hand side, and the opponent velocity $\mathbf{v}$ is the unknown. The regularization keeps $\mathbf{v}$ close to the current tracklet velocity.
+
+The resulting $\mathbf{v}$ is the measured velocity of the opponent in the radar frame. It is transformed back to the opponent frame and used to \textbf{correct the opponent tracklet}. Some practical choices:
+\begin{compactitemize}
+    \item most of the opponent's velocity is longitudinal, so the lateral component may not be observable. The norm of the obtained velocity is used as $v_x$, and $v_y$ is set to 0;
+    \item there may be very few radar points on the object, so the computed velocity is discarded if the total innovation is larger than 5~m/s.
+\end{compactitemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.65\textwidth]{images/C12b_10.png}
+    \caption{Opponent velocity: tracklet velocity and radar-corrected velocity}
+\end{figure}
+
+\begin{compactitemize}
+    \item \textbf{Pros}: the opponent detection range extends to 150~m, potentially up to 300~m; the estimated velocity is less noisy; changes of velocity due to braking or acceleration are detected sooner.
+    \item \textbf{Cons}: it requires a lot of math; recovering the velocity from the Doppler velocity requires an initial guess, and the estimate can diverge if the guess is completely wrong.
+\end{compactitemize}
+

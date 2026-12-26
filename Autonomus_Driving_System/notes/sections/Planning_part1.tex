@@ -1,0 +1,327 @@
+\section{Motion Planning: Graph Search, RRT and Frenet Trajectories}
+
+With the controllers of the previous sections the vehicle can track a reference trajectory. In this section we see how that trajectory is generated: the \textbf{motion planning} problem, the graph-based planners (Dijkstra and A*), the sampling-based planners (RRT and RRT*), and the optimal trajectory generation in the Frenet frame.
+
+\subsection{Motion planning}
+\textbf{Motion planning} means finding a feasible path or trajectory that moves an autonomous system from its current position to a desired goal, while satisfying several constraints: avoiding collisions, obeying the traffic rules, and optimizing metrics like time or energy consumption.
+
+We focus on \textbf{local motion planning}, the last module of the planning pipeline (introduction to planning and control). The local planner generates a precise trajectory that avoids collisions with other agents and obstacles, and passes it to the controller for tracking.
+
+Local motion planning methods can be grouped by their approach:
+\begin{compactitemize}
+    \item \textbf{graph-based methods}: they discretize the environment into a graph and use search algorithms to find feasible paths:
+    \begin{compactitemize}
+        \item \textbf{A*}: finds the shortest path on a graph;
+        \item \textbf{D*}: extends A* to adapt dynamically to changes in the environment;
+        \item \textbf{Hybrid A*}: adds continuous states to A*, to generate paths that a real vehicle can drive;
+    \end{compactitemize}
+    \item \textbf{sampling-based methods}: they explore the space by sampling random points and connecting them:
+    \begin{compactitemize}
+        \item \textbf{RRT} (Rapidly-exploring Random Tree): explores high-dimensional spaces through random sampling;
+        \item \textbf{RRT*}: an improved RRT with asymptotic optimality;
+    \end{compactitemize}
+    \item \textbf{trajectory optimization}: they optimize a trajectory within a given framework, to satisfy dynamic and kinematic constraints:
+    \begin{compactitemize}
+        \item \textbf{Frenet optimal trajectory}: uses the Frenet frame to generate smooth, collision-free trajectories.
+    \end{compactitemize}
+\end{compactitemize}
+These methods differ in computational complexity, suitability for dynamic environments, and smoothness and feasibility of the resulting paths.
+
+\subsubsection{Formal definition}
+Given:
+\begin{compactitemize}
+    \item a robot with \textbf{configuration space} $\mathcal{C}$, i.e.\ the set of all its possible configurations (e.g.\ position and heading);
+    \item the set of obstacles $\mathcal{C}_{obs} \subset \mathcal{C}$;
+    \item an initial configuration $q_{init}$ and a goal configuration $q_{goal}$;
+    \item possibly, a cost function;
+\end{compactitemize}
+find a continuous path $x: [0, 1] \to \mathcal{C}$ such that:
+\[
+x(0) = q_{init}, \qquad x(1) = q_{goal}, \qquad x(s) \notin \mathcal{C}_{obs} \quad \forall s \in [0, 1]
+\]
+i.e.\ the path starts from the initial configuration, reaches the goal, and never collides with an obstacle. Possibly, it must also be the minimum-cost path.
+
+\subsubsection{Completeness and optimality}
+An algorithm is:
+\begin{compactitemize}
+    \item \textbf{complete} if it terminates in finite time, and returns a solution when one exists and a failure otherwise;
+    \item \textbf{optimal} if it returns the minimum-cost solution when a solution exists.
+\end{compactitemize}
+Complete algorithms for motion planning do exist, but their runtime grows \textbf{exponentially} with the number of degrees of freedom of the robot. None of them is practical: they are not used, and some have never even been implemented. All the practical algorithms therefore \textbf{relax} the completeness guarantees in some way, e.g.\ \emph{resolution completeness} for grids (complete up to the grid resolution) or \emph{probabilistic completeness} for sampling methods.
+
+\subsection{Representations: grids and graphs}
+The core of a motion planning algorithm is converting the formal problem into a \textbf{model that allows search}; the search itself is usually the final step. The typical representations are grids, graphs and trees.
+
+\subsubsection{Occupancy grids}
+\noindent\begin{minipage}[c]{0.66\textwidth}
+An \textbf{occupancy grid} discretizes the continuous space into a grid of cells. Each cell represents a small region of the environment and is marked as:
+\begin{compactitemize}
+    \item \textbf{occupied}: it contains an obstacle;
+    \item \textbf{free}: it is navigable;
+    \item \textbf{unknown}: its status is uncertain.
+\end{compactitemize}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.3\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C21_2.png}
+    \captionof{figure}{Occupancy grid with a planned path}
+\end{minipage}
+
+\medskip
+Continuous spaces are computationally expensive to process. With the grid, each cell becomes a \textbf{node} of a graph, and the connections between adjacent cells are the possible moves. This allows efficient graph-search algorithms such as A*, while keeping enough resolution for a safe motion. Occupancy grids are widely used for mapping and planning in both static and dynamic environments.
+
+\subsubsection{Graphs}
+\noindent\begin{minipage}[c]{0.66\textwidth}
+A \textbf{graph} is an ordered pair:
+\[
+G = (V, E)
+\]
+where $V$ is a set of \textbf{vertices} (nodes) and $E$ a set of \textbf{edges} connecting them. An edge is a pair of vertices, and it can be:
+\begin{compactitemize}
+    \item \textbf{directed} (one-way) or \textbf{undirected} (two-way);
+    \item \textbf{weighted} (with a cost, e.g.\ a distance) or \textbf{unweighted} (all edges cost the same).
+\end{compactitemize}
+Graphs are the basic structure of motion planning: they represent the possible paths and connections within the environment.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.3\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C21_3.png}
+    \captionof{figure}{Nodes and edges of a graph}
+\end{minipage}
+
+\subsection{Dijkstra's algorithm}
+\textbf{Dijkstra's algorithm} computes the minimum-cost path from a source vertex to \textbf{all the other vertices} of a weighted graph. It is widely used in motion planning, navigation systems and network routing. Its main characteristics are:
+\begin{compactitemize}
+    \item it works on graphs with \textbf{non-negative} edge weights;
+    \item it guarantees the shortest path from the source to every other node;
+    \item it is a \textbf{greedy} algorithm: it always selects the unvisited node with the smallest tentative distance;
+    \item it uses a \textbf{priority queue} (usually a min-heap) to select that node efficiently.
+\end{compactitemize}
+
+The algorithm works as follows:
+\begin{enumerate}
+    \item \textbf{Initialization}: assign a tentative distance of 0 to the source and $\infty$ to all the other nodes, and mark all the nodes as unvisited.
+    \item \textbf{Iteration}: select the unvisited node with the smallest tentative distance, and update the distances of its neighbours: if going through this node is shorter, $dist(v) = dist(u) + w(u, v)$.
+    \item \textbf{Marking}: mark the processed node as visited. A visited node is never revisited, because its distance is already final.
+    \item \textbf{Termination}: repeat until all the nodes are visited, or the target node is reached.
+\end{enumerate}
+
+\begin{examplebox}[Dijkstra step by step]
+\noindent\begin{minipage}[c]{0.6\textwidth}
+Graph with vertices $\{A, B, C, D, E\}$ and weighted edges $A \to B\,(1)$, $A \to C\,(4)$, $B \to C\,(2)$, $B \to D\,(5)$, $C \to E\,(3)$. Source: $A$.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.36\textwidth}
+\centering
+\begin{tikzpicture}[>=latex, scale=0.9, every node/.style={font=\small},
+    v/.style={circle, draw=blue!60!black, fill=blue!10, minimum size=0.6cm, inner sep=0}]
+    \node[v] (A) at (0,0) {A};
+    \node[v] (B) at (1.1,1) {B};
+    \node[v] (C) at (2.3,0) {C};
+    \node[v] (D) at (3.6,1.8) {D};
+    \node[v] (E) at (3.4,-0.9) {E};
+    \draw[->] (A) -- node[left] {1} (B);
+    \draw[->] (A) -- node[below] {4} (C);
+    \draw[->] (B) -- node[right] {2} (C);
+    \draw[->] (B) -- node[above] {5} (D);
+    \draw[->] (C) -- node[above right] {3} (E);
+\end{tikzpicture}
+\end{minipage}
+
+\medskip
+\begin{center}
+\small
+\begin{tabular}{l|c|c|c|c|c}
+Step & $A$ & $B$ & $C$ & $D$ & $E$ \\ \hline
+Initialization & \textbf{0} & $\infty$ & $\infty$ & $\infty$ & $\infty$ \\
+Visit $A$ & 0 & 1 & 4 & $\infty$ & $\infty$ \\
+Visit $B$ (dist 1) & 0 & \textbf{1} & $\min(4,\, 1+2) = 3$ & $1 + 5 = 6$ & $\infty$ \\
+Visit $C$ (dist 3) & 0 & 1 & \textbf{3} & 6 & $3 + 3 = 6$ \\
+Visit $D$ and $E$ & 0 & 1 & 3 & \textbf{6} & \textbf{6}
+\end{tabular}
+\end{center}
+The shortest path to $E$ is $A \to B \to C \to E$, with cost 6. Going through $B$ improved the distance of $C$ from 4 to 3.
+\end{examplebox}
+
+\begin{compactitemize}
+    \item \textbf{Advantages}: it guarantees the shortest path with non-negative weights; it is efficient with a priority queue, with a cost of $O((V + E)\log V)$ with a binary heap ($O(E + V\log V)$ with a Fibonacci heap); it works on both directed and undirected graphs.
+    \item \textbf{Limitations}: it does not work with negative weights; its cost grows with the size of the graph; it explores the nodes in all directions, also the ones that lead away from the goal.
+\end{compactitemize}
+
+\subsection{A* algorithm}
+\textbf{A*} (A-star) is a heuristic shortest-path algorithm that combines Dijkstra's algorithm and greedy best-first search. It finds the shortest path efficiently with a cost that considers both the path already travelled and an estimate of the remaining part:
+\[
+\boxed{f(n) = g(n) + h(n)}
+\]
+where:
+\begin{compactitemize}
+    \item $g(n)$ is the actual cost from the start to node $n$;
+    \item $h(n)$ is the \textbf{heuristic}, an estimate of the cost from $n$ to the goal.
+\end{compactitemize}
+Like Dijkstra, A* uses a priority queue, but it sorts the nodes by $f(n)$, so it explores first the most promising ones, i.e.\ the ones that are cheap \emph{and} look close to the goal. With $h(n) = 0$ it is exactly Dijkstra. It guarantees the optimal path if $h(n)$ is \textbf{admissible}.
+
+The algorithm works as follows:
+\begin{enumerate}
+    \item \textbf{Initialization}: start from the source, with $g(start) = 0$ and $f(start) = h(start)$, and add it to the priority queue.
+    \item \textbf{Iteration}: remove the node with the smallest $f(n)$ from the queue. If it is the goal, stop. Otherwise, for each neighbour compute $g$ and $f$, and update them if a better path has been found.
+    \item \textbf{Termination}: continue until the goal is reached or all the nodes have been processed.
+\end{enumerate}
+
+\subsubsection{The heuristic function}
+The heuristic $h(n)$ is crucial for the efficiency and the correctness of A*. A heuristic is \textbf{admissible} if it \textbf{never overestimates} the true cost to reach the goal, and admissibility guarantees that A* is optimal. A heuristic is also \textbf{consistent} if $h(u) \le w(u, v) + h(v)$ for every edge: then no node needs to be processed twice. Common heuristics are:
+\begin{compactitemize}
+    \item the \textbf{Manhattan distance}, $|x_1 - x_2| + |y_1 - y_2|$, for grids where only horizontal and vertical moves are allowed;
+    \item the \textbf{Euclidean distance}, $\sqrt{(x_1 - x_2)^2 + (y_1 - y_2)^2}$, which is admissible whenever no path can be shorter than the straight line;
+    \item \textbf{domain-specific heuristics}, tailored to the problem for a better efficiency.
+\end{compactitemize}
+A good heuristic can improve the performance of A* considerably: the closer $h$ is to the true remaining cost (without exceeding it), the fewer nodes are explored.
+
+\begin{examplebox}[A* step by step]
+Same graph as the Dijkstra example, with goal $E$ and the admissible heuristic $h(A) = 5$, $h(B) = 4$, $h(C) = 2$, $h(D) = 4$, $h(E) = 0$. Each value is not larger than the true remaining cost ($A$: 6, $B$: 5, $C$: 3; $D$ cannot reach $E$).
+\begin{center}
+\small
+\begin{tabular}{l|l|l}
+Step & Expanded node & Queue after the step ($f = g + h$) \\ \hline
+1 & -- & $A$: $0 + 5 = 5$ \\
+2 & $A$ & $B$: $1 + 4 = 5$, \ $C$: $4 + 2 = 6$ \\
+3 & $B$ & $C$: $3 + 2 = 5$ (improved), \ $D$: $6 + 4 = 10$ \\
+4 & $C$ & $E$: $6 + 0 = 6$, \ $D$: 10 \\
+5 & $E$ & goal reached
+\end{tabular}
+\end{center}
+The path is $A \to B \to C \to E$, with cost 6, as with Dijkstra, but $D$ has never been expanded: the heuristic told A* that it was not promising.
+
+\textbf{Why admissibility matters.} With a heuristic that overestimates, e.g.\ $h(A) = 7$ and $h(B) = 6$ (while the true costs are 6 and 5), after expanding $A$ we get $f(B) = 1 + 6 = 7$ and $f(C) = 4 + 2 = 6$. A* expands $C$ and finds $E$ with $f(E) = 4 + 3 = 7$, tied with $B$. If $E$ is extracted first, A* returns $A \to C \to E$ with cost 7, which is not the shortest path.
+\end{examplebox}
+
+\begin{compactitemize}
+    \item \textbf{Advantages}: it combines path cost and heuristic for an efficient search; it guarantees the shortest path if the heuristic is admissible (and consistent); it is flexible, since it can use different heuristics for different problems.
+    \item \textbf{Limitations}: it is computationally expensive on large graphs; its efficiency depends on a well-designed heuristic; it uses a lot of memory, because it stores all the visited nodes.
+\end{compactitemize}
+
+\subsection{RRT: Rapidly-exploring Random Tree}
+\textbf{RRT} is a sampling-based planning algorithm designed for high-dimensional spaces. It builds a \textbf{tree} incrementally, by sampling random points and connecting each one to the nearest node of the tree. Its characteristics are:
+\begin{compactitemize}
+    \item it explores large, high-dimensional spaces efficiently, without discretizing them;
+    \item it is \textbf{probabilistically complete}: if a solution exists, the probability of finding it goes to 1 as the number of samples grows;
+    \item it finds feasible paths, but not necessarily the shortest or the smoothest;
+    \item it is flexible, so it suits dynamic environments.
+\end{compactitemize}
+
+Several variants improve on RRT:
+\begin{compactitemize}
+    \item \textbf{RRT*}: guarantees asymptotically optimal paths, by \textbf{rewiring} the tree to reduce the cost;
+    \item \textbf{bi-directional RRT}: grows two trees at the same time, one from the start and one from the goal, and connects them;
+    \item \textbf{RRT-Connect}: grows the tree faster, by extending it aggressively towards the sampled points;
+    \item \textbf{Informed RRT*}: after a first solution is found, it samples only in the subset of the space that can still improve it;
+    \item \textbf{Batch Informed Trees} (BIT*): combines graph-based and sampling-based approaches for a faster convergence.
+\end{compactitemize}
+
+\subsubsection{RRT*}
+\textbf{RRT*} is an improved version of RRT that guarantees \textbf{asymptotic optimality}: the cost of the path converges to the optimal one as the tree grows. It connects each new node to its best parent and rewires the tree, while keeping the efficiency of RRT. It is used in robotics, autonomous driving and high-dimensional configuration spaces. The algorithm is:
+\begin{enumerate}
+    \item \textbf{initialization}: start with the initial node (the root);
+    \item \textbf{sampling}: sample a random point in the configuration space;
+    \item \textbf{nearest neighbour}: find the node of the tree nearest to the sample;
+    \item \textbf{extension}: extend the tree from that node towards the sample, creating a new node. Among the nearby nodes, the new node is connected to the one that gives it the lowest cost from the root;
+    \item \textbf{rewiring}: check whether passing through the new node reduces the cost of the nearby nodes, and if so change their parent to the new node.
+\end{enumerate}
+Steps 2--5 are repeated, and the tree keeps growing and refining, converging to the optimal path. Steps 1--4 without the best-parent choice and the rewiring are the plain RRT.
+
+\begin{center}
+\small
+\begin{tabular}{l|l|l}
+ & RRT & RRT* \\ \hline
+Path quality & feasible, not optimal & asymptotically optimal \\
+Efficiency & faster tree growth & slower, because of rewiring \\
+Rewiring & no & yes, to minimize the path cost \\
+Convergence & not to the optimum & to the optimum over time \\
+Use & fast feasible paths in large spaces & when optimality is critical
+\end{tabular}
+\end{center}
+
+\subsection{Optimal trajectory generation in the Frenet frame}
+The Frenet frame (vehicle models section) describes the position with the coordinate $s$ along a reference path and the lateral offset $d$. For planning it has several advantages:
+\begin{compactitemize}
+    \item it turns trajectory planning into \textbf{one-dimensional} problems;
+    \item it allows separate optimization of the \textbf{lateral} and the \textbf{longitudinal} motion;
+    \item it mimics human driving, because it is aligned with the road geometry.
+\end{compactitemize}
+It is used for lane keeping, merging, car following and stopping, in highway driving and in dense traffic.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/C21_1.png}
+    \caption{A set of candidate trajectories generated in the Frenet frame: the best one is chosen with a cost function}
+\end{figure}
+
+The method works in four steps:
+\begin{enumerate}
+    \item \textbf{lateral planning}: generate candidate trajectories $d(t)$ that reach the desired lateral position smoothly;
+    \item \textbf{longitudinal planning}: generate candidate trajectories $s(t)$ for the speed and position changes, considering traffic and obstacles;
+    \item \textbf{combination}: combine lateral and longitudinal candidates, and keep only the feasible, safe and collision-free ones;
+    \item \textbf{cost optimization}: evaluate the remaining trajectories with a cost based on jerk, time and deviation, and choose the best one.
+\end{enumerate}
+
+\subsubsection{Quintic polynomials and jerk}
+The candidates are \textbf{polynomials} in time. A \textbf{quintic} polynomial
+\[
+p(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + c_4 t^4 + c_5 t^5
+\]
+has 6 coefficients, so it can join a start state and an end state, each with position, velocity and acceleration:
+\[
+P_0 = [p_0, \dot p_0, \ddot p_0], \qquad P_1 = [p_1, \dot p_1, \ddot p_1]
+\]
+Among all the functions that connect these two states in a time $T$, the quintic polynomial is the one that \textbf{minimizes the jerk} $\dddot p$ (the derivative of the acceleration), which gives smooth transitions and a human-like driving comfort. The general cost of a candidate is:
+\[
+C = k_j \int_{t_0}^{t_1} \dddot p(t)^2\, dt + k_t\, T + k_p\, h(p_1)
+\]
+where the first term penalizes the jerk, the second the duration, and the third a cost on the final state. These trajectories are smooth and robust to dynamic scenarios, since they are recomputed at each planning cycle.
+
+\subsubsection{Lateral motion planning}
+The goal is to bring the lateral offset $d(t)$ to a desired value smoothly. The lateral trajectory is a quintic polynomial that minimizes the lateral jerk:
+\[
+J(d(t)) = \int_{t_0}^{t_1} \dddot d(t)^2\, dt
+\]
+The start state is the current one, and at the end the vehicle must move parallel to the path:
+\[
+\dot d(t_1) = 0, \qquad \ddot d(t_1) = 0
+\]
+The final offset $d(t_1) = d_1$ and the duration $T = t_1 - t_0$ are \textbf{sampled}: several values of $d_1$ (e.g.\ the centre of the lane, or positions to the left and right to avoid an obstacle) and of $T$ give a family of candidates. Each one has the cost:
+\[
+C_d = k_j\, J(d(t)) + k_t\, T + k_d\, d_1^2
+\]
+where:
+\begin{compactitemize}
+    \item $k_j\, J(d(t))$ penalizes high jerk, for smooth and comfortable trajectories;
+    \item $k_t\, T$ penalizes slow manoeuvres, encouraging short durations;
+    \item $k_d\, d_1^2$ penalizes final positions far from the desired lane ($d = 0$).
+\end{compactitemize}
+
+\subsubsection{Longitudinal motion planning}
+The goal is to plan acceleration, deceleration or stopping while keeping comfort. The longitudinal trajectory minimizes the longitudinal jerk:
+\[
+J(s(t)) = \int_{t_0}^{t_1} \dddot s(t)^2\, dt
+\]
+Different scenarios need different end conditions:
+\begin{compactitemize}
+    \item \textbf{following}: keep a safe distance from the leading vehicle;
+    \item \textbf{merging}: adjust position and speed smoothly to enter a gap;
+    \item \textbf{stopping}: decelerate comfortably to a stop at a given point.
+\end{compactitemize}
+In these cases the final position is fixed, so a \textbf{quintic} is used, with cost:
+\[
+C_s = k_j\, J + k_t\, T + k_s\, (s_1 - s_{target})^2
+\]
+where $k_j J$ penalizes the longitudinal jerk, $k_t T$ penalizes long manoeuvres, and $k_s (s_1 - s_{target})^2$ penalizes the deviation from the target position, for an accurate stopping or following. When the goal is only to reach a desired \textbf{speed} (velocity keeping), the final position is free: the end state has only velocity and acceleration, i.e.\ 5 conditions, so a \textbf{quartic} polynomial is enough, and the last term penalizes the speed error $(\dot s_1 - \dot s_{target})^2$ instead.
+
+\subsubsection{Combining lateral and longitudinal trajectories}
+Each lateral candidate $d(t)$ is combined with each longitudinal candidate $s(t)$, which gives a trajectory in the Frenet frame, then converted to Cartesian coordinates $x(t)$. Each combined trajectory is checked for:
+\begin{compactitemize}
+    \item \textbf{feasibility} with respect to the vehicle dynamics (e.g.\ limits on speed, acceleration and curvature);
+    \item \textbf{collision avoidance}, with safety margins around the obstacles.
+\end{compactitemize}
+Among the remaining ones, the total cost is:
+\[
+\boxed{C_{total} = k_{lat}\, C_{lat} + k_{lon}\, C_{lon}}
+\]
+and the trajectory with the lowest cost is selected as the final one, and passed to the controller. The whole process is repeated at every planning cycle, starting from the current state.

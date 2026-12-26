@@ -304,29 +304,7 @@ Several tuning methods exist, suited to different systems and requirements. The 
     \caption{Ziegler--Nichols tuning rules (as given in the slides)}
 \end{table}
 
-\begin{infobox}[Note on Ziegler--Nichols]
-\textbf{Open loop or closed loop.} Ziegler and Nichols proposed two different methods. In the \emph{open-loop} method (reaction curve) the controller is removed, a step is applied to the process, and the gains are computed from the delay and the time constant of the response. In the \emph{closed-loop} method (ultimate gain) only the P term is kept in the loop, and $K_p$ is increased until a sustained oscillation appears, which gives $K_u$ and $T_u$. The slide calls the method ``open-loop'', but the procedure it describes is the \textbf{closed-loop} one.
 
-\textbf{Gains or times.} The PID can also be written in the \emph{standard form}, with the integral time $T_i$ and the derivative time $T_d$ (in seconds):
-\[
-u = K_p \left( e + \frac{1}{T_i} \int e\, d\tau + T_d\, \frac{de}{dt} \right)
-\qquad\Longrightarrow\qquad
-K_i = \frac{K_p}{T_i}, \quad K_d = K_p\, T_d
-\]
-The classic closed-loop rules are given in this form ($K_p = 0.6\,K_u$, $T_i = T_u/2$, $T_d = T_u/8$ for the PID; $K_p = 0.45\,K_u$, $T_i = T_u/1.2$ for the PI). Converting them into gains and comparing with the slide:
-\begin{center}
-\small
-\begin{tabular}{l|c|c}
- & Classic Ziegler--Nichols & Slide \\ \hline
-PID $K_p$ & $0.6\,K_u$ & $K_u/1.7 \approx 0.59\,K_u$ \\
-PID $K_i$ & $0.6\,K_u/(T_u/2) = 1.2\,K_u/T_u$ & $K_u/(2T_u) = 0.5\,K_u/T_u$ \\
-PID $K_d$ & $0.6\,K_u \cdot T_u/8 = 0.075\,K_u T_u$ & $K_u T_u/8 = 0.125\,K_u T_u$ \\
-PI $K_p$ & $0.45\,K_u$ & $0.5\,K_u$ \\
-PI $K_i$ & $0.45\,K_u/(T_u/1.2) = 0.54\,K_u/T_u$ & $K_u/T_u$
-\end{tabular}
-\end{center}
-$K_p$ matches. For $K_d$ the slide seems to multiply $T_d$ by $K_u$ instead of $K_p$ (the factor 0.6 is missing). For $K_i$ the factor 2 seems to be in the wrong place: $K_p/(T_u/2)$ instead of $K_u/(2T_u)$. Since other variants of the method exist (e.g.\ ``some overshoot'' and ``no overshoot'' rules), check with the professor which table is intended.
-\end{infobox}
 
 Figure~\ref{fig:pid-tuning} shows the typical effect of each gain:
 \begin{compactitemize}

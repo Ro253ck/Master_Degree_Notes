@@ -1,0 +1,242 @@
+\section{Motion Control: Transfer Functions, Poles and Zeros}
+
+So far we described systems with differential equations in state-space form. In this section we look at the same systems from a different point of view, the \textbf{transfer function}. It turns differential equations into algebra, and its \textbf{poles} tell us immediately how the system behaves and whether it is stable.
+
+\subsection{Time domain and s-domain}
+To analyze a dynamic system without solving its differential equations, we map the signals from the \textbf{time domain} ($t$) to the \textbf{frequency domain}, or \textbf{s-domain} ($s$), with the Laplace transform:
+
+\begin{center}
+\begin{tabular}{l|c|c|l}
+Role & Time domain & s-domain & Meaning \\ \hline
+Input & $u(t)$ & $U(s)$ & command, stimulus \\
+Output & $y(t)$ & $Y(s)$ & measured response or system state \\
+System & differential equation & $H(s)$ & the ``function'' mapping input to output
+\end{tabular}
+\end{center}
+By convention, lowercase letters ($u$, $y$, $t$) live in the time domain, and uppercase letters ($U$, $Y$, $H$) live in the algebraic s-domain.
+
+\subsubsection{The variable s}
+The variable $s$ is a \textbf{complex frequency}:
+\[
+s = \sigma + j\omega, \qquad j = \sqrt{-1}
+\]
+\begin{compactitemize}
+    \item the \textbf{real part} $\sigma$ governs the exponential growth or decay over time, $e^{\sigma t}$;
+    \item the \textbf{imaginary part} $\omega$ governs the oscillation frequency in rad/s, $\sin(\omega t)$.
+\end{compactitemize}
+Another way to look at it: \textbf{multiplying by $s$} in the s-domain corresponds to \textbf{taking a derivative} $\frac{d}{dt}$ in time (with zero initial conditions). In this way calculus becomes simple polynomial multiplication and division.
+
+\subsection{Transfer function}
+A system can be seen as a black box, like a pure function, that transforms an input $U(s)$ into an output $Y(s)$. Assuming that the system starts at rest (zero initial conditions), the \textbf{transfer function} $H(s)$ is the ratio between output and input:
+\[
+\boxed{H(s) = \frac{Y(s)}{U(s)} \qquad \Longrightarrow \qquad Y(s) = H(s)\, U(s)}
+\]
+\begin{compactitemize}
+    \item \textbf{Intrinsic property}: $H(s)$ depends only on the internal structure of the system, never on the specific input $u(t)$.
+    \item \textbf{Modularity}: two systems in series are combined by multiplying their transfer functions:
+    \[
+    H_{total}(s) = H_1(s)\, H_2(s)
+    \]
+\end{compactitemize}
+
+\subsubsection{How to build H(s)}
+Suppose a system is described by the linear differential equation:
+\[
+\frac{d^2 y}{dt^2} + 5\frac{dy}{dt} + 6y = 2\frac{du}{dt} + u
+\]
+\begin{enumerate}
+    \item \textbf{Apply the s-operator}: replace every $k$-th derivative $\frac{d^k}{dt^k}$ with $s^k$, and switch to uppercase signals:
+    \[
+    s^2 Y(s) + 5s\, Y(s) + 6\, Y(s) = 2s\, U(s) + U(s)
+    \]
+    \item \textbf{Group the common terms}: factor out $Y(s)$ on the left and $U(s)$ on the right:
+    \[
+    (s^2 + 5s + 6)\, Y(s) = (2s + 1)\, U(s)
+    \]
+    \item \textbf{Compute the ratio}:
+    \[
+    H(s) = \frac{Y(s)}{U(s)} = \frac{2s + 1}{s^2 + 5s + 6}
+    \]
+\end{enumerate}
+
+\subsubsection{Polynomial form}
+Every linear time-invariant system gives a \textbf{rational function}, i.e.\ a ratio of two polynomials in $s$:
+\[
+H(s) = \frac{N(s)}{D(s)} = \frac{b_m s^m + b_{m-1} s^{m-1} + \dots + b_1 s + b_0}{a_n s^n + a_{n-1} s^{n-1} + \dots + a_1 s + a_0}
+\]
+\begin{compactitemize}
+    \item the \textbf{numerator} $N(s)$ encodes how the input and its derivatives enter the system;
+    \item the \textbf{denominator} $D(s)$, the \textbf{characteristic polynomial}, encodes the internal dynamics of the system;
+    \item the \textbf{coefficients} $a_i, b_i$ are real constants given by the system parameters (e.g.\ mass, damping, resistance);
+    \item the \textbf{order} $n$ is the highest power of $s$ in $D(s)$. It is the number of internal states, i.e.\ the ``memory'' of the system.
+\end{compactitemize}
+
+\subsubsection{Factored (zero-pole-gain) form}
+Finding the roots of $N(s)$ and $D(s)$, we can rewrite $H(s)$ in \textbf{factored} form:
+\[
+H(s) = K\, \frac{(s - z_1)(s - z_2)\cdots(s - z_m)}{(s - p_1)(s - p_2)\cdots(s - p_n)}
+\]
+\begin{compactitemize}
+    \item $K = b_m / a_n$ is the \textbf{gain}, an overall scaling factor;
+    \item $z_1, \dots, z_m$ are the \textbf{zeros}, the roots of the numerator ($N(z_i) = 0$);
+    \item $p_1, \dots, p_n$ are the \textbf{poles}, the roots of the denominator ($D(p_i) = 0$).
+\end{compactitemize}
+For the previous example, $2s + 1 = 2(s + 0.5)$ and $s^2 + 5s + 6 = (s + 2)(s + 3)$, so:
+\[
+H(s) = \frac{2s + 1}{s^2 + 5s + 6} = 2\, \frac{s - (-0.5)}{(s - (-2))(s - (-3))}
+\quad\Longrightarrow\quad K = 2,\ z_1 = -0.5,\ p_1 = -2,\ p_2 = -3
+\]
+
+\subsection{Zeros and poles}
+\subsubsection{Zeros}
+When $s$ approaches a zero $z_i$:
+\[
+\lim_{s \to z_i} H(s) = 0 \qquad \text{since } N(z_i) = 0
+\]
+\begin{compactitemize}
+    \item \textbf{Signal blocking}: at $s = z_i$ the system completely blocks the input signal: the output is zero even if the input is not.
+    \item \textbf{Transient shaping}: zeros do not create new behaviours and do not cause instability. They weight how strongly each internal mode appears in the output (e.g.\ causing an initial overshoot). A zero in the right half-plane, however, makes the response start in the wrong direction (inverse response), which makes the system harder to control.
+\end{compactitemize}
+
+\subsubsection{Poles}
+When $s$ approaches a pole $p_i$:
+\[
+\lim_{s \to p_i} H(s) = \infty \qquad \text{since } D(p_i) = 0
+\]
+\begin{compactitemize}
+    \item \textbf{Natural modes}: the poles are the intrinsic ``natural modes'' of the system, and they are the same as the \textbf{eigenvalues of the state matrix} $A$ (unless a pole is cancelled by a zero).
+    \item \textbf{Unforced response}: if we ``kick'' the system and let it go, its natural response is a sum of exponentials dictated only by the poles:
+    \[
+    y_h(t) = \sum_{i=1}^{n} C_i\, e^{p_i t}
+    \]
+\end{compactitemize}
+
+\subsection{The pole-zero plot}
+\noindent\begin{minipage}[c]{0.6\textwidth}
+Since $s = \sigma + j\omega$ is a complex number, poles and zeros are drawn on a 2D map called the \textbf{s-plane}:
+\begin{compactitemize}
+    \item the horizontal axis, $\Re(s) = \sigma$, is the decay or growth rate;
+    \item the vertical axis, $\Im(s) = \omega$, is the oscillation frequency;
+    \item a $\times$ marks a pole and a $\circ$ marks a zero;
+    \item since the coefficients $a_i, b_i$ are real, complex poles and zeros always come in \textbf{conjugate pairs} $\sigma \pm j\omega$.
+\end{compactitemize}
+The figure shows
+\[
+H(s) = \frac{3(s + 2)}{(s + 1)(s + 1 - 2j)(s + 1 + 2j)}
+\]
+with a zero in $-2$ and poles in $-1$ and $-1 \pm 2j$.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.36\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C20_1.png}
+    \captionof{figure}{Pole-zero plot}
+\end{minipage}
+
+\subsubsection{How the position of a pole dictates the behaviour}
+A pair of poles $p = \sigma \pm j\omega$ produces a time response proportional to:
+\[
+e^{\sigma t} \sin(\omega t)
+\]
+\begin{compactitemize}
+    \item the \textbf{horizontal position} $\sigma$ controls the amplitude envelope $e^{\sigma t}$:
+    \begin{compactitemize}
+        \item $\sigma < 0$ (left): the response decays to 0, and the farther left, the faster the decay;
+        \item $\sigma > 0$ (right): the response grows to infinity, i.e.\ the system explodes;
+    \end{compactitemize}
+    \item the \textbf{vertical position} $\omega$ controls the oscillation speed $\sin(\omega t)$:
+    \begin{compactitemize}
+        \item $\omega = 0$ (on the real axis): a pure, smooth exponential, without oscillations;
+        \item $\omega \neq 0$ (off the real axis): an oscillation, and the higher, the faster it oscillates.
+    \end{compactitemize}
+\end{compactitemize}
+The poles closest to the imaginary axis decay the slowest, so they \textbf{dominate} the long-term response (\textbf{dominant poles}).
+
+\subsection{Stability}
+A system is \textbf{asymptotically stable} if, after any temporary disturbance, its output naturally dies out back to zero as $t \to \infty$. A linear system is stable \textbf{if and only if every pole has a strictly negative real part}:
+\[
+\boxed{\Re(p_i) = \sigma_i < 0 \qquad \forall i = 1, \dots, n}
+\]
+\begin{compactitemize}
+    \item \textbf{No exceptions}: even if 99 poles are on the left, one pole on the right makes the whole system unstable, because its term $e^{p_i t}$ grows without bound.
+    \item \textbf{Zeros do not affect stability}: they can be anywhere in the s-plane without making the system blow up.
+\end{compactitemize}
+
+\noindent\begin{minipage}[c]{0.5\textwidth}
+The s-plane is therefore divided into three regions:
+\begin{compactitemize}
+    \item \textbf{left half-plane} (LHP, $\sigma < 0$): \textbf{stable}; all the transients and oscillations decay to zero;
+    \item \textbf{imaginary axis} ($\sigma = 0$): \textbf{marginally stable}; sustained oscillations (or a constant value) that neither grow nor decay. This holds for simple poles: a repeated pole on the axis makes the response grow;
+    \item \textbf{right half-plane} (RHP, $\sigma > 0$): \textbf{unstable}; the output grows exponentially.
+\end{compactitemize}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.46\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{images/C20_2.png}
+    \captionof{figure}{Response of poles in the stable (left) and unstable (right) regions}
+\end{minipage}
+
+\medskip
+In short: $U(s)$, $Y(s)$ and $H(s)$ live in the s-domain, where $s = \sigma + j\omega$ acts as a derivative operator; the transfer function $H(s) = Y(s)/U(s) = N(s)/D(s)$ captures the internal dynamics independently of the input; the poles (roots of $D$) dictate the natural behaviour $e^{p_i t}$, while the zeros (roots of $N$) shape how the signals pass through; and the system is stable if all the poles lie strictly in the left half-plane.
+
+\subsection{Examples}
+\subsubsection{Mass-spring-damper (suspension)}
+A classic second-order system that models a car suspension or a mechanical oscillator. The input $u(t)$ is an external force (a road bump), the output $y(t)$ is the vertical displacement, and the equation of motion is:
+\[
+m\ddot y + c\dot y + k y = u
+\]
+with mass $m$, damping $c$ and spring stiffness $k$. The transfer function and its poles are:
+\[
+H(s) = \frac{Y(s)}{U(s)} = \frac{1}{m s^2 + c s + k}
+\qquad\Longrightarrow\qquad
+p_{1,2} = \frac{-c \pm \sqrt{c^2 - 4mk}}{2m}
+\]
+Depending on the damping:
+\begin{compactitemize}
+    \item \textbf{no damping} ($c = 0$): the poles are on the imaginary axis, $p_{1,2} = \pm j\sqrt{k/m}$, so the system is \textbf{marginally stable}: it bounces forever;
+    \item \textbf{underdamped} ($0 < c < 2\sqrt{mk}$): complex conjugate poles in the LHP, so it is stable with oscillations that gradually die out;
+    \item \textbf{critically damped} ($c = 2\sqrt{mk}$): a double negative real pole, the fastest return without bounce;
+    \item \textbf{overdamped} ($c > 2\sqrt{mk}$): two distinct negative real poles, so it is stable with a smooth and slower return.
+\end{compactitemize}
+These are the three responses of the damping figure in the PID section.
+
+\subsubsection{Inverted pendulum}
+A stick balanced upright on a moving cart, linearized around the vertical equilibrium ($\theta \approx 0$). The input $u(t)$ is a torque (or horizontal force) and the output $\theta(t)$ is the tilt angle. The linearized equation is:
+\[
+I\ddot\theta - m g l\, \theta = u
+\]
+with inertia $I$, mass $m$ and height $l$ of the centre of mass. Then:
+\[
+H(s) = \frac{\Theta(s)}{U(s)} = \frac{1}{I s^2 - m g l}
+\qquad\Longrightarrow\qquad
+p_{1,2} = \pm\sqrt{\frac{m g l}{I}}
+\]
+\begin{compactitemize}
+    \item one pole is in the LHP ($-\sqrt{mgl/I}$) and one is in the RHP ($+\sqrt{mgl/I}$);
+    \item because of that single positive real pole, the open-loop system is \textbf{unstable}: any tiny disturbance makes it fall over exponentially fast, as $e^{\sqrt{mgl/I}\, t}$;
+    \item \textbf{control idea}: with feedback (e.g.\ the PID of the inverted pendulum exercise) we move the RHP pole across the imaginary axis into the LHP.
+\end{compactitemize}
+
+\subsubsection{Linear single-track model}
+For the lateral dynamics at constant longitudinal speed $v_x$, the input is the front steering angle $\delta(t)$ and the output the yaw rate $r(t) = \dot\psi$. The parameters are the mass $m$, the yaw inertia $I_z$, the axle distances $l_f, l_r$ and the cornering stiffnesses $C_f, C_r$ (here per axle). The yaw-rate transfer function has 2 poles and 1 zero:
+\[
+H(s) = \frac{R(s)}{\delta(s)} = \frac{b_1 s + b_0}{a_2 s^2 + a_1 s + a_0} = K\, \frac{s - z_1}{(s - p_1)(s - p_2)}
+\]
+Deriving it from the equations of the linear single-track model (in the states $v_y$ and $r$) gives:
+\[
+z_1 = -\frac{C_r\,(l_f + l_r)}{m\, v_x\, l_f}
+\qquad\text{(a real zero in the LHP)}
+\]
+\[
+a_0 \propto C_f C_r (l_f + l_r)^2 + m\,(C_r l_r - C_f l_f)\, v_x^2
+\]
+while $a_2$ and $a_1$ are always positive. For a second-order polynomial with $a_2, a_1 > 0$, both roots are in the LHP if and only if $a_0 > 0$, so the sign of $a_0$ decides the stability:
+\begin{compactitemize}
+    \item \textbf{role of the zero} $z_1$: it shapes the steering responsiveness (a phase lead in the transient of the yaw rate);
+    \item \textbf{understeer} ($C_r l_r > C_f l_f$): $a_0 > 0$ at every speed, so the poles stay in the LHP and the vehicle is always stable;
+    \item \textbf{oversteer} ($C_r l_r < C_f l_f$): the second term of $a_0$ is negative and grows with $v_x^2$. Above the \textbf{critical speed}
+    \[
+    v_{crit} = \sqrt{\frac{C_f C_r (l_f + l_r)^2}{m\,(C_f l_f - C_r l_r)}}
+    \]
+    $a_0 < 0$ and one pole crosses into the RHP: the vehicle becomes unstable (spin-out).
+\end{compactitemize}
+
